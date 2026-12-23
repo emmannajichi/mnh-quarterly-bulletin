@@ -1,0 +1,87 @@
+"""The sample's findings, pinned.
+
+My write-up and the bulletin quote these numbers. If a code change moves
+one of them, this file fails, and whatever quotes it has to be checked before
+anything else. That's the point: a number in the submission should
+never change without someone noticing.
+
+Every test here needs the sample's five files, so CI skips them (conftest.py).
+"""
+
+from pathlib import Path
+
+import pytest
+
+from mnh_bulletin import checks, pipeline, prepare, sources
+from mnh_bulletin.parse import Data
+
+pytestmark = pytest.mark.sample
+
+
+@pytest.fixture(scope="module")
+def findings(sample_data: Data, sample_dir: Path) -> dict[str, checks.Finding]:
+    return {f.id: f for f in checks.run_all(sample_data, sources.fingerprint(sample_dir), sample_dir)}
+
+
+@pytest.fixture(scope="module")
+def run(sample_dir: Path) -> pipeline.Run:
+    return pipeline.run(sample_dir)
+
+
+def test_shape(sample_data):
+    assert len(sample_data.typed["clinical_neonatal"]) == 1404
+    assert all(
+        len(sample_data.typed[t]) == 117 for t in ("facilities", "governance", "healthcare_workers", "operations")
+    )
+
+
+def test_hard_flags(findings):
+    assert {f.id for f in findings.values() if f.severity == "hard" and not f.passed} == {"C06", "C07", "C12"}
+
+
+def test_duplicates_and_missing_months(findings):
+    assert findings["C06"].failed == 468  # 234 facility-months, twice each
+    assert findings["C07"].failed == 117  # every facility's February
+    assert set(findings["C07"].rows["reporting_month"]) == {"2024-02"}
+
+
+def test_places(findings):
+    assert findings["C10"].passed and findings["C11"].passed
+    assert findings["C12"].failed == 8  # GPS points outside Rwanda
+    assert findings["C13"].failed == 12 and findings["C13"].checked == 13  # far from Kigali
+
+
+def test_names_and_snapshots(findings):
+    assert findings["C15"].failed == 62  # names that contradict their tier
+    assert findings["C09"].failed == 63  # "None" answers a default read loses
+    assert findings["C22"].failed == 36  # "Never" trained, yet with trained nurses
+    assert findings["C24"].failed == 11  # more stockout days than a month has
+
+
+def test_every_check_runs_on_the_sample(findings):
+    assert sorted(findings) == [f"C{i:02d}" for i in range(1, 27)]
+    assert findings["C01"].result.startswith("All 5 match the sample")
+
+
+def test_what_the_bulletin_holds_back(run):
+    held = run.tables["query_list"]
+    assert len(held) == 351  # 117 x January, February, March
+    assert set(held["reporting_month"]) == {"2024-01", "2024-02", "2024-03"}
+    assert run.facts["held back rows"] == 468
+    months = run.tables["withheld_months"].set_index("month")
+    assert months.loc["2024-01", "why"] == "117 facilities reported twice"
+    assert months.loc["2024-02", "why"] == "no report from any of the 117 facilities"
+
+
+def test_what_the_bulletin_repairs_and_flags(run):
+    assert run.facts["names repaired"] == 62
+    treated = run.treated
+    places = treated[treated["treatment"] == prepare.REPAIR_PLACE]
+    assert set(places["check"]) == {"C12", "C13", "C14"}
+    assert set(treated.loc[treated["check"] == "C24", "treatment"]) == {prepare.FLAG}
+
+
+def test_the_run_reports_the_quarter_it_computed(run):
+    assert (run.quarter, run.previous) == ("2024 Q3", "2024 Q2")
+    assert run.facts["usable months"][0] == "2024-04" and run.facts["usable months"][-1] == "2024-11"
+    assert run.facts["deaths dispersion"]["dispersion"] == 0.26  # far below 1: less spread than chance

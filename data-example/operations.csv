@@ -1,0 +1,7 @@
+facility_id,avg_referral_time_hrs,referrals_out_monthly,referrals_in_monthly,oxygen_cylinders_available,oxygen_concentrators,oxygen_plant,ambulance_available,kangaroo_care_practiced,essential_drugs_stockouts_days,antibiotics_available,surfactant_available,referral_feedback_rate
+GAS001,2.5,5,3,4,1,No,Yes,Yes,3,Usually,No,60%
+GAS002,2.5,5,3,4,1,No,Yes,Yes,3,Usually,No,60%
+HUY003,2.5,5,3,4,1,No,Yes,Yes,3,Usually,No,60%
+HUY004,2.5,5,3,4,1,No,Yes,Yes,3,Usually,No,60%
+MUS005,2.5,5,3,4,1,No,Yes,Yes,3,Usually,No,60%
+RUB006,2.5,5,3,4,1,No,Yes,Yes,3,Usually,No,60%

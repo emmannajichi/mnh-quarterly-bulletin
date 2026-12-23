@@ -1,0 +1,7 @@
+facility_id,newborn_protocol_exists,protocol_last_updated,death_audits_conducted_pct,staff_trained_on_protocol_pct,quality_improvement_active,supervision_visits_quarterly,hmis_reporting_completeness,bag_mask_ventilation_competency,thermal_care_protocol_compliance,infection_prevention_score
+GAS001,Yes,2023-06,80%,70%,Yes,2,90%,75%,85%,88%
+GAS002,Yes,2023-06,80%,70%,Yes,2,90%,75%,85%,88%
+HUY003,Yes,2023-06,80%,70%,Yes,2,90%,75%,85%,88%
+HUY004,Yes,2023-06,80%,70%,Yes,2,90%,75%,85%,88%
+MUS005,Yes,2023-06,80%,70%,Yes,2,90%,75%,85%,88%
+RUB006,Yes,2023-06,80%,70%,Yes,2,90%,75%,85%,88%

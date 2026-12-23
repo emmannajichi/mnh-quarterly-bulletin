@@ -1,0 +1,7 @@
+facility_id,total_nurses,neonatal_trained_nurses,midwives,obstetricians,pediatricians,neonatologists,anesthetists,last_neonatal_training_date,staff_per_delivery_2024,night_shift_coverage
+GAS001,20,5,10,1,1,0,1,2024-03,0.25,Full
+GAS002,20,5,10,1,1,0,1,2024-03,0.25,Full
+HUY003,20,5,10,1,1,0,1,2024-03,0.25,Full
+HUY004,20,5,10,1,1,0,1,2024-03,0.25,Full
+MUS005,20,5,10,1,1,0,1,2024-03,0.25,Full
+RUB006,20,5,10,1,1,0,1,2024-03,0.25,None

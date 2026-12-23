@@ -1,0 +1,7 @@
+facility_id,facility_name,district,province,tier_level,gps_lat,gps_lon,nicu_available,nicu_beds,incubators_functional,incubators_total,radiant_warmers,phototherapy_units,cpap_machines,resuscitation_tables,kangaroo_care_space,electricity_reliable,backup_generator
+GAS001,Gasabo District Hospital,Gasabo,Kigali City,District,-1.94,30.1,No,0,1,2,2,1,0,1,Yes,Yes,Yes
+GAS002,Gasabo Health Center 1,Gasabo,Kigali City,Health Center,-1.92,30.12,No,0,1,2,2,1,0,1,Yes,Yes,Yes
+HUY003,Huye Health Center 1,Huye,Southern,Health Center,-2.6,29.74,No,0,1,2,2,1,0,1,Yes,Yes,Yes
+HUY004,Huye Provincial Hospital,Huye,Southern,Provincial,-2.59,29.75,No,0,1,2,2,1,0,1,Yes,Yes,Yes
+MUS005,Musanze Health Center 2,Musanze,Northern,Referral,-1.5,29.63,No,0,1,2,2,1,0,1,Yes,Yes,Yes
+RUB006,Rubavu District Hospital,Rubavu,Western,District,-0.9,29.26,No,0,1,2,2,1,0,1,Yes,Yes,Yes
