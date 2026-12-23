@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: mnh_test
+          POSTGRES_USER: mnh
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mnh -d mnh_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      MNH_TEST_DATABASE_URL: postgresql+psycopg://mnh:ci-only@localhost:5432/mnh_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.14"
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Types
+        run: uv run mypy
+      - name: Tests, with the coverage gate
+        run: uv run pytest --cov
+
+  one-command:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.14"
+      - name: Write the made-up exports (test data only) into data/
+        run: uv run --frozen python -c "from pathlib import Path; from tests import made_up; made_up.write(Path('data'))"
+      - name: docker compose up, as a reviewer runs it
+        run: MNH_UID=$(id -u) docker compose up --build --exit-code-from pipeline pipeline
+      - name: The run left its manifest
+        run: test -s output/run.json && head -40 output/run.json
+      # Superset serves only after its dashboard has been built from the tables,
+      # so a healthy service means that build worked too.
+      - name: The dashboard builds on the tables that run loaded
+        run: MNH_UID=$(id -u) docker compose up --build --detach --wait --wait-timeout 600 superset
+      - name: What Superset said, if it failed
+        if: failure()
+        run: docker compose logs --tail 80 superset
