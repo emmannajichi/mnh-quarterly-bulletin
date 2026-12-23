@@ -147,7 +147,7 @@ def rate_sql(events: str, base: str, end: str = "") -> str:
 
 
 def per_100(events: str) -> str:
-    """Newborns at risk per 100 live births, counted as in the bulletin's Table 3.2."""
+    """Low birth weight, early birth and low Apgar score per 100 live births, counted as in the bulletin's Table 3.2."""
     return f"100.0 * SUM({events}) / NULLIF(SUM(live_births), 0)"
 
 
@@ -641,7 +641,7 @@ def build() -> None:
         ),
         "at_risk": (
             "months",
-            "Newborns at risk, per 100 live births",
+            "Low birth weight, early birth and low Apgar score, per 100 live births",
             "Table 3.2 in the bulletin. Newborn complications only: no file holds maternal complications.",
             summary_table(["tier"], at_risk, "preterm_per_100"),
         ),

@@ -214,7 +214,7 @@ def newborn_rates(c: pd.DataFrame, quarter: str = QUARTER) -> pd.DataFrame:
     These are rates as facilities recorded them, not the national newborn
     mortality rate a household survey measures, so they never sit beside the
     survey's figure. Tiers differ by case mix (referral hospitals take the
-    sickest newborns), so a tier is compared with itself over time, and a
+    newborns who need the most care), so a tier is compared with itself over time, and a
     facility with its own tier."""
     q = c[c["quarter"] == quarter]
     rows = []
@@ -285,7 +285,7 @@ def causes(c: pd.DataFrame, quarter: str = QUARTER) -> pd.DataFrame:
 
 
 def at_risk(c: pd.DataFrame, quarter: str = QUARTER) -> pd.DataFrame:
-    """Newborns at risk per 100 live births, by tier. These are newborn
+    """Low birth weight, early birth and low Apgar score per 100 live births, by tier. These are newborn
     complications, never to be called maternal complications: no file holds
     maternal complications or maternal deaths."""
     q = c[c["quarter"] == quarter].assign(preterm=lambda d: d["preterm_births_28_32w"] + d["preterm_births_32_37w"])

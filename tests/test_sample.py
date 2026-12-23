@@ -89,7 +89,7 @@ def test_the_run_reports_the_quarter_it_computed(run):
 
 def test_the_months_look_slipped_and_both_readings_agree_on_the_quarter(sample_data, sample_dir):
     """All 117 facilities follow 30-day steps from 1 January. Read in order, the year is
-    complete, and the third quarter still shows no real change."""
+    complete, and the third quarter still shows no clear change."""
     assert labels.slipped(sample_data.typed["clinical_neonatal"])
     both = labels.readings(sample_data.typed["clinical_neonatal"]).set_index(["reading", "quarter"])["deliveries"]
     assert both["as-filed"].tolist() == [73553, 55911, 54544, 36961]

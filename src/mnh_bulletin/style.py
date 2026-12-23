@@ -164,6 +164,11 @@ padding:0 .16em;margin:0 -.16em;-webkit-box-decoration-break:clone;box-decoratio
 .toc a{color:var(--ink);font-weight:700}
 .toc .state{display:block}
 .gaps{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.m>.follow{margin-top:30px}
+.follow h3{font-size:1.3em;font-weight:800;font-stretch:84%;line-height:1.3}
+.asks{list-style:none;margin-top:9px;font:400 var(--t-small)/1.42 var(--sans);font-stretch:92%}
+.asks li{display:grid;grid-template-columns:8.6em 1fr;column-gap:16px;border-top:1px solid var(--ink);padding:7px 0}
+.asks b{font-weight:750;font-stretch:88%}
 .gap{border-top:var(--rule) dashed var(--ink);padding:11px 0 0;
 font:400 var(--t-small)/1.42 var(--sans);font-stretch:92%}
 .gap .gap-title{font-size:1.1em;font-weight:750;font-stretch:88%;line-height:1.3}
@@ -339,6 +344,9 @@ body{line-height:1.46}
 .notes{font-size:9.2pt;line-height:1.42}
 .notes li+li{margin-top:1.9mm}
 .gaps{gap:7mm}
+.m>.follow{margin-top:7mm}
+.asks{margin-top:1.8mm}
+.asks li{padding:1.3mm 0}
 .gap{padding-top:2mm}
 .colophon{column-gap:7mm}
 .wide{display:block!important}.narrow{display:none!important}
@@ -350,7 +358,7 @@ tr.close td{padding:2.2mm 0 1.2mm}
 .fig>.explain{column-gap:8mm}
 .opener,.lead,.verdict,.sec>h2,.sec>h3,caption,figcaption{break-after:avoid;break-inside:avoid}
 .table-wrap+.note,.table-wrap+.src,.note+.src,.explain+.src{break-before:avoid}
-figure,table,.gap,.findings li,.panel,.caveats,.toc,.gaps,.colophon{break-inside:avoid}
+figure,table,.gap,.findings li,.follow,.panel,.caveats,.toc,.gaps,.colophon{break-inside:avoid}
 a{color:inherit;text-decoration:none}
 *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }

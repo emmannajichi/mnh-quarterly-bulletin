@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from mnh_bulletin import bulletin, pipeline
+from mnh_bulletin import bulletin, labels, pipeline
 from tests import made_up
 
 Q3 = ("2024-07", "2024-08", "2024-09")
@@ -196,11 +196,12 @@ def test_the_made_up_run_reads_right(page: str):
     assert "Deliveries held level" in words
     assert "Only March to November 2024 can be counted." in words
     assert "Every facility's January reports appear twice, and February is missing." in words
+    assert "HMIS unit Confirm or supply the months this issue can't count: January and February." in words
     assert "1 of 6 facility names suggests a different level" in words
     assert "Each level has too few facilities for a chart of each facility against its level." in words
     assert "March alone stands in for the first quarter." in words
     assert "October and November stand in for the fourth quarter so far." in words
-    assert "made by a script from five HMIS exports" in words  # not the sample, so it says so
+    assert " from five HMIS exports. Not a Ministry of Health publication." in words  # not the sample, so it says so
 
 
 def test_more_deliveries_turn_the_words_round(tmp_path: Path):
@@ -212,11 +213,12 @@ def test_more_deliveries_turn_the_words_round(tmp_path: Path):
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", more))))
     assert "Facilities recorded 2,016 deliveries, 17.5% more than in April to June (1,716)." in words
-    assert "Provincial hospitals rose most, by 65.8%." in words
+    assert "Provincial hospitals rose most, by 65.8%, but there is only one." in words
     assert "Facilities recorded 17.5% more deliveries than in April to June." in words
     assert "Deliveries rose by 17.5%" in words
     assert "The largest rise was at provincial hospitals, +65.8%." in words
     assert "Almost all of that is one facility, Huye Provincial Hospital (HUY004): +300 deliveries." in words
+    assert "Huye district Ask Huye Provincial Hospital (HUY004) why it recorded 300 more deliveries than in" in words
 
 
 def test_fewer_deliveries_say_fewer(tmp_path: Path):
@@ -228,7 +230,7 @@ def test_fewer_deliveries_say_fewer(tmp_path: Path):
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", fewer))))
     assert "Facilities recorded 1,416 deliveries, 17.5% fewer than in April to June (1,716)." in words
-    assert "Provincial hospitals fell most, by 65.8%." in words
+    assert "Provincial hospitals fell most, by 65.8%, but there is only one." in words
     assert "Facilities recorded 17.5% fewer deliveries than in April to June." in words
     assert "Deliveries fell by 17.5%" in words
     assert "The largest fall was at provincial hospitals, \u221265.8%." in words
@@ -245,10 +247,10 @@ def test_a_real_change_in_deaths_is_called_one(tmp_path: Path):
             add(row, neonatal_deaths_0_7d=6, death_other=6)  # causes still add up to the deaths
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", deaths))))
-    assert "The newborn death rate rose; the stillbirth rate shows no real change." in words
+    assert "The newborn death rate rose; the stillbirth rate shows no clear change." in words
     assert "The newborn death rate rose from" in words
     assert "by more than chance alone produces." in words
-    assert "The stillbirth rate hasn't really changed since April to June" in words
+    assert "The stillbirth rate hasn't clearly changed since April to June" in words
 
 
 def test_a_row_held_back_inside_the_quarters_is_named(tmp_path: Path):
@@ -290,7 +292,8 @@ def rates(per_level: dict[str, tuple[int, int]]) -> pd.DataFrame:
             },
             "District hospitals (64.0) and health centres (60.0) record about twice the newborn death rate of "
             "provincial hospitals (30.0), and about four times that of referral hospitals (15.4).",
-            "Referral hospitals take the sickest newborns, so this runs against what case mix would predict.",
+            "Referral hospitals receive the newborns who need the most care, so their rate would be expected to be "
+            "higher",
             "The gap between levels needs checking",
         ),
         (
@@ -302,7 +305,7 @@ def rates(per_level: dict[str, tuple[int, int]]) -> pd.DataFrame:
             },
             "Referral hospitals (64.0) and provincial hospitals (60.0) record about twice the newborn death rate of "
             "district hospitals (30.0), and about four times that of health centres (15.0).",
-            "Higher levels take sicker newborns, so a gap like this is expected",
+            "Higher levels receive newborns who need more care, so a gap like this is expected",
             "Higher levels record more deaths, as expected",
         ),
         (
@@ -328,7 +331,7 @@ def rates(per_level: dict[str, tuple[int, int]]) -> pd.DataFrame:
         (
             {"District": (300, 10000), "Referral": (0, 500)},
             "District hospitals (30.0) record the highest newborn death rate. Referral hospitals record none.",
-            "Referral hospitals take the sickest newborns",
+            "Referral hospitals receive the newborns who need the most care",
             "The gap between levels needs checking",
         ),
     ],
@@ -347,9 +350,9 @@ def test_one_level_has_no_levels_finding(run: pipeline.Run):
 @pytest.mark.parametrize(
     ("deaths", "stillbirths", "said"),
     [
-        (0.0, 0.0, "The newborn death and stillbirth rates show no real change."),
-        (9.0, 0.0, "The newborn death rate rose; the stillbirth rate shows no real change."),
-        (0.0, -9.0, "The stillbirth rate fell; the newborn death rate shows no real change."),
+        (0.0, 0.0, "The newborn death and stillbirth rates show no clear change."),
+        (9.0, 0.0, "The newborn death rate rose; the stillbirth rate shows no clear change."),
+        (0.0, -9.0, "The stillbirth rate fell; the newborn death rate shows no clear change."),
         (9.0, 9.0, "The newborn death and stillbirth rates rose, by more than chance alone produces."),
         (-9.0, 9.0, "The newborn death rate fell and the stillbirth rate rose, by more than chance alone produces."),
     ],
@@ -443,7 +446,7 @@ def test_facilities_outside_the_lines_are_counted(run: pipeline.Run):
 
 def test_no_facility_outside_the_lines(run: pipeline.Run):
     b = bulletin_with(run, funnel_deaths=funnel(outside=0))
-    assert b.finding_funnel().head.startswith("No facility stands out from others of its level: all 20 health centres")
+    assert b.finding_funnel().head.startswith("All 20 health centres sit inside the alert lines for their level")
     assert b.spread_note().endswith("None is: these facilities vary less than chance alone would make them.</p>")
 
 
@@ -526,6 +529,15 @@ def test_every_kind_of_left_out_month_is_explained():
 
 
 @pytest.mark.sample
+def test_the_sample_read_in_filing_order_says_so(sample_dir: Path):
+    words = text_of(bulletin.render(pipeline.run(sample_dir, labels.IN_ORDER)))
+    assert (
+        "The month labels in the file had slipped, so each facility's reports are read as consecutive months" in words
+    )
+    assert "may have slipped" not in words
+    assert "HMIS unit" not in words.split("What to follow up")[1].split("Where the deliveries were")[0]
+
+
 def test_the_sample_reads_right(sample_dir: Path):
     page = bulletin.render(pipeline.run(sample_dir))
     words = text_of(page)
@@ -536,7 +548,7 @@ def test_the_sample_reads_right(sample_dir: Path):
     assert "Prototype built from sample data for a technical exercise." in page
     for line in [
         "Facilities recorded 2.4% fewer deliveries than in April to June. The newborn death and stillbirth rates "
-        "show no real change.",
+        "show no clear change.",
         "Deliveries 55,911 in April to June 55,911 54,544 \u22121,367 (\u22122.4%) Yes "
         "Newborn deaths per 1,000 live births 50.3 in April to June 50.3 50.8 +0.5 No "
         "Stillbirths per 1,000 births 27.5 in April to June 27.5 28.9 +1.4 No",
@@ -546,19 +558,30 @@ def test_the_sample_reads_right(sample_dir: Path):
         "Facilities recorded 2,691 newborn deaths and 1,579 stillbirths this quarter. Over the 8 months counted, "
         "the newborn death rate ran from 49.1 to 51.8 per 1,000 live births.",
         "Facilities recorded 54,544 deliveries, 2.4% fewer than in April to June (55,911).",
-        "Referral hospitals fell most, by 16.4%. Almost all of that is one facility, Kicukiro Health Center 2, "
-        "filed as a referral hospital (KIC012): \u2212527 deliveries.",
+        "Referral hospitals fell most, by 16.4%, but there are only two.",
+        "The largest fall was at referral hospitals, \u221216.4%. Almost all of that is one facility, Kicukiro Health "
+        "Center 2, filed as a referral hospital (KIC012): \u2212527 deliveries.",
+        "The month labels may have slipped. If they have, deliveries fell by 1.2%: see Notes on the data.",
+        "HMIS unit Say whether the month labels slipped. If they didn't, confirm or supply January, February and "
+        "March.",
+        "Every facility has 12 reports, and counting 30 days at a time from the first month gives exactly the months "
+        "in the file. If the labels were made that way, what this issue calls July to September is really August to "
+        "October. Read in filing order, July to September has 54,886 deliveries, 1.2% fewer than April to June, and "
+        "51.0 newborn deaths per 1,000 live births.",
+        "Kicukiro district Ask Kicukiro Health Center 2, filed as a referral hospital (KIC012) why it recorded 527 "
+        "fewer deliveries than in April to June.",
         "Facilities recorded 50.8 newborn deaths per 1,000 live births and 28.9 stillbirths per 1,000 births.",
-        "Neither has really changed since April to June (50.3 and 27.5)",
+        "Neither differs from April to June (50.3 and 27.5) by more than chance alone could produce.",
         "District hospitals (68.3) and health centres (62.8) record about twice the newborn death rate of "
         "provincial hospitals (31.8), and about four times that of referral hospitals (15.5).",
-        "No facility stands out from others of its level: all 115 health centres, district hospitals and "
-        "provincial hospitals sit inside the alert lines.",
+        "The 115 facilities compared are within the expected range",
+        "All 115 health centres, district hospitals and provincial hospitals sit inside the alert lines for their "
+        "level (Figure 3.3).",
         "Only April to November 2024 can be counted. Every facility's January and March reports appear twice, "
         "and February is missing.",
-        "62 of 117 facility names suggest a different level",
+        "62 of 117 facility names suggest a different level from the one the facility file records",
         "43 of 117 facilities score below 70%.",
-        "scatter about half as widely as chance alone would scatter them",
-        "A prototype, made by a script from the five sample files shared for this exercise, which look synthetic",
+        "differ between facilities about half as much as chance alone would make them differ",
+        "from the five sample files shared for this exercise. Their figures look made up.",
     ]:
         assert line in words

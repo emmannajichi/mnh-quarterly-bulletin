@@ -2,8 +2,8 @@
 
 A cover opens it, as agency reports open: a photo and the title, with no data
 on it. Then I put the story first: the quarter in two sentences, a short table of its
-figures beside the quarter before, four main points and "Before you use these figures", all on
-one printed page; the detail follows, a page or two per section, with reporting and the
+figures beside the quarter before, four main points, "Before you use these figures" and who
+should follow up what, all on one printed page; the detail follows, a page or two per section, with reporting and the
 data we don't have last. Every section opens with a sentence that says what it shows, because a
 busy reader may read nothing else. A contents box lists the bulletin's seven
 standard items and where each one is, so a reader who knows the old bulletin
@@ -46,6 +46,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 
+from . import labels
 from . import metrics as m
 from . import reference as ref
 from .pipeline import FUNNEL_LEVELS, Run
@@ -122,19 +123,23 @@ COVER_ALT = "A woman carries a baby on her back in Karongi, Western Rwanda."
 PHOTO_CREDIT = (
     '"Woman with Baby - Karongi-Kibuye - Western Rwanda" by Adam Jones, Ph.D., from Wikimedia '
     "Commons (commons.wikimedia.org/<wbr>wiki/<wbr>File:Woman_with_Baby_-_<wbr>Karongi-Kibuye_-_<wbr>"
-    "Western_Rwanda.jpg), cropped. Licence: CC BY-SA 3.0 (creativecommons.org/<wbr>licenses/<wbr>by-sa/<wbr>3.0)."
+    "Western_Rwanda.jpg), cropped. Licence: CC BY-SA 3.0 (creativecommons.org/<wbr>licenses/<wbr>by-sa/<wbr>3.0). "
+    "The people in it have no connection with these figures."
 )
 
-# The bulletin's seven standard items, in the order its readers know, and where each is here.
+# The bulletin's seven standard items, in the order this issue prints them, and the section each is in.
 CONTENTS = (
     ("top10", "Top 10 facilities by patient volume", "ranked by deliveries", 2),
-    ("gap-anc", "Antenatal care visits", "not in this data", 4),
     ("deliveries-by-level", "Deliveries", "", 2),
-    ("at-risk", "Complications", "newborns only; maternal complications aren't in this data", 3),
+    ("trend", "Trend against previous quarters", "", 3),
+    ("at-risk", "Complications", "newborns only", 3),
     ("completeness", "Reporting completeness", "", 4),
     ("gap-timeliness", "Timeliness", "not in this data", 4),
-    ("trend", "Trend against previous quarters", "", 3),
+    ("gap-anc", "Antenatal care visits", "not in this data", 4),
 )
+
+# The finding that asks for a check instead of a conclusion, and also becomes something to follow up.
+GAP_TITLE = "The gap between levels needs checking"
 
 
 # ------------------------------------------------------------ words and numbers
@@ -849,18 +854,33 @@ class Bulletin:
         )
         verb = "rose" if more else "fell"
         tier, level_change, level_pct = self.biggest_mover()
-        sure = f"{LEVELS.get(tier, tier)} {verb} most, by {dec(abs(level_pct))}%."
-        return Finding(head, sure + self.one_facility(tier, level_change), f"Deliveries {verb} by {dec(abs(pct))}%")
+        sure = f"{LEVELS.get(tier, tier)} {verb} most, by {dec(abs(level_pct))}%"
+        # A percentage from a handful of facilities swings easily, and the reader should know it's a handful.
+        few = int((self.r.tables["facility_change"]["tier"] == tier).sum())
+        if few == 1:
+            sure += ", but there is only one."
+        elif few <= 5:
+            sure += f", but there are only {NUMBER_WORDS[few].lower()}."
+        else:
+            sure += "."
+        return Finding(head, sure, f"Deliveries {verb} by {dec(abs(pct))}%")
 
-    def one_facility(self, tier: str, level_change: int) -> str:
-        """Whether one facility makes most of a level's change in deliveries."""
+    def main_mover(self, tier: str, level_change: int) -> tuple[Any, float] | None:
+        """The facility that moved most in the level's own direction, and its share of the level's change."""
         fc = self.r.tables["facility_change"]
         fc = fc[(fc["tier"] == tier) & fc["change"].notna()]
         if fc.empty or level_change == 0:
-            return ""
+            return None
         change = fc["change"].astype(float).to_numpy()
         row = fc.iloc[int(change.argmax() if level_change > 0 else change.argmin())]
-        share = float(row["change"]) / level_change
+        return row, float(row["change"]) / level_change
+
+    def one_facility(self, tier: str, level_change: int) -> str:
+        """Whether one facility makes most of a level's change in deliveries."""
+        found = self.main_mover(tier, level_change)
+        if found is None:
+            return ""
+        row, share = found
         who = self.who(row["facility_id"], row["name"], row["tier"])
         moved = f"{signed(row['change'])} deliveries"
         if share > 1.1:
@@ -879,7 +899,7 @@ class Bulletin:
     def rates_title(self) -> str:
         moved = self.rates_moved()
         if not moved:
-            return "Newborn deaths and stillbirths: no real change"
+            return "Newborn deaths and stillbirths: no clear change"
         if len(set(moved.values())) == 1 and len(moved) == 2:
             return f"The newborn death and stillbirth rates {moved['stillbirth']}"
         return "The " + " and the ".join(f"{name} rate {verb}" for name, verb in moved.items())
@@ -893,14 +913,14 @@ class Bulletin:
         if dc["within chance"] and sc["within chance"]:
             return Finding(
                 head,
-                f"Neither has really changed since {self.prev_span} ({dec(dc['previous'])} and "
-                f"{dec(sc['previous'])}): both differences are within what chance alone produces.",
+                f"Neither differs from {self.prev_span} ({dec(dc['previous'])} and {dec(sc['previous'])}) "
+                "by more than chance alone could produce.",
                 self.rates_title(),
             )
         parts = []
         for label, ch in (("The newborn death rate", dc), ("The stillbirth rate", sc)):
             if ch["within chance"]:
-                parts.append(f"{label} hasn't really changed since {self.prev_span} ({dec(ch['previous'])}).")
+                parts.append(f"{label} hasn't clearly changed since {self.prev_span} ({dec(ch['previous'])}).")
             else:
                 verb = "rose" if ch["change"] > 0 else "fell"
                 parts.append(
@@ -979,17 +999,17 @@ class Bulletin:
         top_care = [order.index(str(r["tier"])) for r in top if str(r["tier"]) in order]
         rest_care = [order.index(str(r["tier"])) for r in rest if str(r["tier"]) in order]
         if top_care and rest_care and max(top_care) < min(rest_care):
-            sickest = LEVELS.get(order[max(care)], order[max(care)])
-            title = "The gap between levels needs checking"
+            most_care = LEVELS.get(order[max(care)], order[max(care)])
+            title = GAP_TITLE
             sure = (
-                f"{sickest} take the sickest newborns, so this runs against what case mix would predict. "
-                "Check how each level records deaths before reading it as a difference in care."
+                f"{most_care} receive the newborns who need the most care, so their rate would be expected to be "
+                "higher than at other levels, and here it's lower."
             )
         elif top_care and rest_care and min(top_care) > max(rest_care):
             title = "Higher levels record more deaths, as expected"
             sure = (
-                "Higher levels take sicker newborns, so a gap like this is expected: compare each facility with "
-                "its own level."
+                "Higher levels receive newborns who need more care, so a gap like this is expected: compare each "
+                "facility with its own level."
             )
         else:
             title = "Death rates differ by level"
@@ -1004,17 +1024,16 @@ class Bulletin:
         names = words_list([LEVELS.get(t, t).lower() for t in self.levels])
         if inside == n:
             return Finding(
-                f"No facility stands out from others of its level: all {n} {names} sit inside the alert lines.",
-                "So this quarter gives no reason to single out a facility for its newborn death rate.",
-                "No facility needs singling out",
+                f"All {n} {names} sit inside the alert lines for their level (Figure 3.3).",
+                "",
+                f"The {n} facilities compared are within the expected range",
             )
         out = n - inside
         above = int(self.funnel["position"].str.startswith("above").sum())
         return Finding(
             f"{out} of {n} facilities {'sits' if out == 1 else 'sit'} outside the alert lines for their level: "
             f"{above} above, {out - above} below.",
-            "A facility past a line is first a question about its data, then about its care: "
-            "see the facility charts below.",
+            "Check a facility's data first, then ask what it has seen: the facility charts are in section 3.",
             f"{out} {'facility needs' if out == 1 else 'facilities need'} a closer look",
         )
 
@@ -1026,6 +1045,54 @@ class Bulletin:
             + "</ul>"
         )
 
+    def follow_up(self) -> str:
+        """Who should do what about this issue, under the main points on the first page.
+
+        A bulletin earns its hours only when somebody acts on it, so each request names an office
+        and one thing to do. Every request comes from a rule, and one that doesn't apply this
+        quarter isn't printed."""
+        asks = []
+        out = [p for p, s in zip(self.coverage["month"], self.coverage["state"], strict=True) if s != "used"]
+        if out:
+            ask = f"Confirm or supply the months this issue can't count: {month_list(out)}."
+            if self.slip() is not None:
+                ask = f"Say whether the month labels slipped. If they didn't, confirm or supply {month_list(out)}."
+            asks.append(("HMIS unit", ask))
+        if self.finding_levels().title == GAP_TITLE:
+            asks.append(
+                (
+                    "Maternal health programme",
+                    "Check how each level records newborn deaths before anyone reads the gap as a difference in care.",
+                )
+            )
+        outside = int((self.funnel["position"] != "inside the lines").sum()) if self.levels else 0
+        if outside:
+            asks.append(
+                (
+                    "Maternal health programme",
+                    f"Talk with the {'facility' if outside == 1 else f'{outside} facilities'} outside the alert lines, "
+                    "starting with the data.",
+                )
+            )
+        _, _, pct = self.deliveries_change()
+        tier, level_change, _ = self.biggest_mover()
+        found = self.main_mover(tier, level_change)
+        if round(abs(pct), 1) != 0 and found is not None and found[1] >= 0.5:
+            row = found[0]
+            places = self.r.data.typed["facilities"].set_index("facility_id")["district"]
+            moved = round(float(row["change"]))
+            asks.append(
+                (
+                    f"{places[row['facility_id']]} district",
+                    f"Ask {self.who(row['facility_id'], row['name'], row['tier'])} why it recorded {num(abs(moved))} "
+                    f"{'more' if moved > 0 else 'fewer'} deliveries than in {self.prev_span}.",
+                )
+            )
+        if not asks:
+            return ""
+        items = "".join(f"<li><b>{esc(who)}</b> <span>{esc(what)}</span></li>" for who, what in asks)
+        return f'<div class="follow"><h3 id="follow-up">What to follow up</h3><ul class="asks">{items}</ul></div>'
+
     def verdict(self) -> str:
         """The quarter in two sentences, for a reader who stops there."""
         now, before, pct = self.deliveries_change()
@@ -1036,10 +1103,10 @@ class Bulletin:
             first = f"Facilities recorded {dec(abs(pct))}% {more} deliveries than in {self.prev_span}."
         moved = self.rates_moved()
         if not moved:
-            return f"{first} The newborn death and stillbirth rates show no real change."
+            return f"{first} The newborn death and stillbirth rates show no clear change."
         if len(moved) == 1:
             still = "stillbirth" if "newborn death" in moved else "newborn death"
-            return f"{first} {self.rates_title()}; the {still} rate shows no real change."
+            return f"{first} {self.rates_title()}; the {still} rate shows no clear change."
         return f"{first} {self.rates_title()}, by more than chance alone produces."
 
     def table_quarter(self, label: str) -> str:
@@ -1154,8 +1221,8 @@ class Bulletin:
         """What a reader needs before comparing two rates, beside the first chart that shows any."""
         return (
             '<div class="reading"><p class="nh">Reading these figures</p>'
-            "<p>Rates count what facilities recorded, among births in facilities. They aren't population "
-            "rates.</p><p>A 95% interval shows how far a rate could move by chance alone.</p>"
+            "<p>Rates count what facilities recorded, among births in facilities.</p>"
+            "<p>A 95% interval shows how far a rate could move by chance alone.</p>"
             "<p>Compare a facility only with others of its level: levels see different mothers and "
             "newborns.</p></div>"
         )
@@ -1196,9 +1263,8 @@ class Bulletin:
             "how far right it sits is how many live births it had.</p>"
             "<p>The lines show how far a facility can sit from its level's average by chance alone. "
             "Small facilities vary more, so the lines fan out to the left.</p>"
-            "<p>A dot past the action line is very unlikely to be chance: check its data first, then its care.</p>"
-            + self.spread_note()
-            + "</div>"
+            "<p>A dot past the action line is very unlikely to be chance: check its data first, then ask the "
+            "facility what it has seen.</p>" + self.spread_note() + "</div>"
         )
         few = ""
         if self.too_few:
@@ -1355,7 +1421,7 @@ class Bulletin:
                 f'<td class="num">{dec(r["preterm per 100"])}</td>'
                 f'<td class="num">{dec(r["Apgar under 7 per 100"])}</td></tr>'
             )
-        title = f"Newborns at risk, per 100 live births, {self.q_span}"
+        title = f"Low birth weight, early birth and low Apgar score, per 100 live births, {self.q_span}"
         return (
             f'<div class="table-wrap" id="at-risk"><table>{caption(label, title)}'
             '<thead><tr><th scope="col">Level</th><th class="num" scope="col">Low birth weight</th>'
@@ -1368,7 +1434,11 @@ class Bulletin:
 
     @staticmethod
     def at_risk_note() -> str:
-        return "<p>These are newborn measures. Maternal complications aren't in the data.</p>"
+        """What the two less familiar columns mean. The file counts early births from 28 weeks only."""
+        return (
+            "<p>Born early means 28 to 37 weeks, the range the file records. The Apgar score rates a newborn's "
+            "condition out of 10, and 7 or more at 5 minutes is reassuring.</p>"
+        )
 
     def block_completeness(self, label: str) -> tuple[str, str]:
         """The scores in two sentences, for the section's opening, and the table of them."""
@@ -1399,8 +1469,8 @@ class Bulletin:
         months = list(c["months received (every facility)"])
         if len(months) == 1:
             received = (
-                f"In the monthly file every facility has the same {months[0]} of {c['months expected']} months, "
-                "so the scores can't be checked against it."
+                f"Every facility has reports for the same {months[0]} of {c['months expected']} months, so the monthly "
+                "file can't show who misses reports, and the scores can't be checked against it."
             )
         else:
             received = (
@@ -1422,6 +1492,41 @@ class Bulletin:
         inside = ql[ql["reporting_month"].astype(str).isin(months)]
         return len(inside), int(inside["facility_id"].nunique())
 
+    def slip(self) -> tuple[int, int, float] | None:
+        """This quarter's deliveries, the quarter before's and this quarter's newborn death rate if the
+        month labels slipped (labels.py). None when nothing suggests they did, or when the run has
+        already read the rows in order."""
+        t = self.r.tables["month_readings"]
+        t = t[t["reading"] == labels.IN_ORDER].set_index("quarter")
+        if self.r.facts["month labels read"] == labels.IN_ORDER or not {self.q, self.prev} <= set(t.index):
+            return None
+        now, before = (round(as_float(t.loc[q, "deliveries"])) for q in (self.q, self.prev))
+        return now, before, as_float(t.loc[self.q, "newborn deaths per 1,000 live births"])
+
+    def slip_note(self) -> str:
+        """Why the labels may have slipped, and what this quarter would show if they did."""
+        if self.r.facts["month labels read"] == labels.IN_ORDER:
+            return (
+                "The month labels in the file had slipped, so each facility's reports are read as consecutive "
+                "months, in the order they were filed."
+            )
+        found = self.slip()
+        if found is None:
+            return ""
+        now, before, rate = found
+        c = self.r.data.typed["clinical_neonatal"]
+        filed = list(c.loc[c["facility_id"] == c["facility_id"].iloc[0], "reporting_month"])
+        real = [filed[0] + k for k, month in enumerate(filed) if month in quarter_periods(self.q)]
+        year = quarter_parts(self.q)[0]
+        change = dec(abs(pct_change(now - before, before)))
+        return (
+            f"Every facility has {len(filed)} reports, and counting 30 days at a time from the first month gives "
+            f"exactly the months in the file. If the labels were made that way, what this issue calls "
+            f"{span(self.q, False)} is really {month_runs(real).removesuffix(f' {year}')}. Read in filing order, "
+            f"{span(self.q, False)} has {num(now)} deliveries, {change}% {'more' if now > before else 'fewer'} than "
+            f"{self.prev_span}, and {dec(rate)} newborn deaths per 1,000 live births."
+        )
+
     def block_caveats(self) -> str:
         items = []
         usable = [pd.Period(s, freq="M") for s in self.r.facts["usable months"]]
@@ -1434,13 +1539,14 @@ class Bulletin:
                 f"{'are' if held != 1 else 'is'} held back under query, so the totals for {facilities} "
                 f"facilit{'ies' if facilities != 1 else 'y'} are partial."
             )
-        gaps = words_list([g[1].lower() for g in GAPS])
-        items.append(f"{NUMBER_WORDS[len(GAPS)]} items this bulletin should carry aren't in the data: {gaps}.")
-        c = self.r.facts["completeness"]
-        items.append(
-            f"Completeness scores supplied with the data run from {as_supplied(c['supplied lowest %'])}% to "
-            f"{as_supplied(c['supplied highest %'])}%, but what they measure isn't stated."
-        )
+        found = self.slip()
+        if found is not None:
+            now, before, _ = found
+            items.append(
+                f"The month labels may have slipped. If they have, deliveries {'rose' if now > before else 'fell'} by "
+                f"{dec(abs(pct_change(now - before, before)))}%: see Notes on the data."
+            )
+        items.append("The files don't say what the completeness scores in section\u00a04 measure.")
         return (
             '<aside class="caveats" aria-labelledby="cav">'
             '<h2 id="cav"><span>Before you use these figures</span></h2><ul>'
@@ -1458,41 +1564,31 @@ class Bulletin:
         return f'<nav class="toc" aria-label="Contents"><p class="toc-title">In this bulletin</p><ol>{items}</ol></nav>'
 
     def block_notes(self) -> str:
-        notes = [
-            "Rates count what facilities recorded, among births in facilities. They aren't population rates, so "
-            "they can't be set beside survey figures.",
-        ]
-        why = sentence(left_out(self.coverage, self.total))
-        if why:
-            notes.append(f"{why} Until the HMIS unit confirms or supplies those months, they are left out.")
-        notes.append(f"The data covers {self.total} facilities, so every total describes those facilities only.")
-        k = int(self.r.facts["names repaired"])
-        if k:
-            notes.append(
-                f"Levels come from the facility file. {k} of the {self.total} facility names "
-                f"{'suggests' if k == 1 else 'suggest'} a different level; the file's level is used, and shown "
-                "beside the name."
-            )
+        notes = [self.slip_note()] if self.slip_note() else []
+        notes.append(
+            f"The figures cover births in these {self.total} facilities, so they can't be set beside survey "
+            "figures for the whole population."
+        )
         sp = self.spread
         if sp is not None and float(sp["dispersion"]) < 0.5:
             # A reader who knows funnel plots will notice that no dot is
             # outside the lines, and should know the bulletin noticed too.
             notes.append(
-                f"Facility newborn death rates here scatter about {times_spread(float(sp['dispersion']))} as widely "
-                "as chance alone would scatter them. Real records usually scatter more than chance, so with real "
-                "data the funnel lines would be checked, and widened if needed, before any facility is flagged."
+                f"Newborn death rates here differ between facilities about {times_spread(float(sp['dispersion']))} as "
+                "much as chance alone would make them differ. Real records usually differ more than that, so on real "
+                "data the lines in Figure 3.3 would be checked, and widened if needed, before any facility is named."
             )
         source = (
-            "the five sample files shared for this exercise, which look synthetic"
+            ", from the five sample files shared for this exercise. Their figures look made up"
             if self.sample
-            else "five HMIS exports"
+            else " from five HMIS exports"
         )
         return (
             '<section class="sec" id="notes" aria-labelledby="h-notes"><h2 id="h-notes">Notes on the data</h2>'
             '<ul class="notes">'
             + "".join(f"<li>{esc(n)}</li>" for n in notes)
             + '</ul><div class="colophon"><div><p class="nh">About this bulletin</p>'
-            f"<p>A prototype, made by a script from {source}, {esc(self.made)}. Not a Ministry of Health "
+            f"<p>A prototype, made by a script on {esc(self.made)}{source}. Not a Ministry of Health "
             f'publication.</p></div><div><p class="nh">Cover photo</p><p>{PHOTO_CREDIT}</p></div>'
             '<div><p class="nh">Type</p><p>Archivo by Omnibus-Type and Literata by TypeTogether, under the SIL Open '
             "Font License 1.1.</p></div></div></section>"
@@ -1531,7 +1627,7 @@ class Bulletin:
             + self.heading(1, "h-1", "This quarter", f"{num(self.total)} facilities, {self.q_span}")
             + f'<p class="verdict">{esc(self.verdict())}</p>'
             + f'<div class="span">{self.table_quarter("Table 1.1")}</div>'
-            + f'<div class="m">{self.findings()}</div>'
+            + f'<div class="m">{self.findings()}{self.follow_up()}</div>'
             + f'<div class="sd">{self.block_caveats()}{self.contents()}</div>'
             + "</section>"
             + '<section class="sec new-page" id="deliveries" aria-labelledby="h-2">'
