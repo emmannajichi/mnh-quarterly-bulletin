@@ -11,9 +11,9 @@ record it treats differently:
   repair     Names and places, by a stated rule. Each facility is shown with its
              level beside its name as filed. Assumption: where they disagree,
              the tier is right (62 of the sample's 117 names disagree with their
-             tier). Facilities are placed by district, never by GPS point,
-             because 8 points fall outside Rwanda and the points don't cluster
-             by district.
+             tier). Facilities are placed by district, never by GPS point: in
+             the sample, 57 points of 117 are outside Rwanda and 46 more are in
+             the wrong province, so a map would look finished and mislead.
   flag       A soft flag keeps its row in the numbers and lists it in the annex.
 
 Nothing here edits the input. The clinical rows the metrics use are the clean

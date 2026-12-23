@@ -1,6 +1,6 @@
 """Each check catches the error it's for, and lets a clean row through."""
 
-from mnh_bulletin import checks, sources
+from mnh_bulletin import borders, checks, sources
 from tests.helpers import clinical_row, data_of, facility
 
 # ---------------------------------------------------------------- keys and months
@@ -57,21 +57,38 @@ def test_a_district_in_the_wrong_province_is_flagged():
     assert "Huye is in Southern" in finding.rows["detail"].iloc[0]
 
 
-def test_a_point_north_of_rwanda_is_flagged():
-    data = data_of(facilities=[facility(lat=-1.5, lon=30.0), facility("GAS002", lat=-0.9, lon=30.0)])
+def test_a_point_outside_rwanda_is_flagged():
+    # Bukavu, over the border in the Democratic Republic of the Congo, sits inside
+    # the box around Rwanda. The old check, which only knew the box, let it through.
+    data = data_of(facilities=[facility(), facility("GAS002", lat=-2.52, lon=28.80)])
     finding = checks.check_gps_inside_rwanda(data)
     assert finding.failed == 1
-    assert "north" in finding.rows["detail"].iloc[0]
+    assert "km outside Rwanda" in finding.rows["detail"].iloc[0]
 
 
-def test_a_kigali_facility_far_from_kigali_is_flagged():
+def test_a_point_in_another_province_is_flagged():
     data = data_of(
         facilities=[
-            facility(lat=-1.9525, lon=30.115),  # Kigali's centre point
-            facility("GAS002", lat=-2.596, lon=29.739),
+            facility(lat=-1.9525, lon=30.115),  # the middle of Kigali
+            facility("GAS002", lat=-2.596, lon=29.739),  # Huye, filed under Kigali
+            facility("GAS003", lat=-0.5, lon=30.0),  # abroad: the check before this one has it
         ]
-    )  # about 80 km south-west
-    assert checks.check_kigali_facilities_near_kigali(data).failed == 1
+    )
+    finding = checks.check_gps_in_own_province(data)
+    assert (finding.checked, finding.failed) == (2, 1)
+    assert finding.rows["detail"].iloc[0] == "in Southern, not City of Kigali"
+
+
+def test_the_provinces_are_where_their_towns_are():
+    # Town centres, in degrees: a wrong or swapped outline would move at least one of them.
+    towns = {
+        "City of Kigali": (-1.944, 30.062),
+        "Eastern": (-1.949, 30.435),  # Rwamagana
+        "Northern": (-1.499, 29.635),  # Musanze
+        "Southern": (-2.596, 29.739),  # Huye
+        "Western": (-2.060, 29.348),  # Karongi
+    }
+    assert {name: borders.province_at(*point) for name, point in towns.items()} == {name: name for name in towns}
 
 
 def test_distance_is_right_on_a_known_pair():

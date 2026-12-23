@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from . import labels
+from . import borders, labels
 from . import reference as ref
 from .parse import Data
 from .schema import SNAPSHOT_TABLES
@@ -420,74 +420,65 @@ def check_district_in_province(data: Data) -> Finding:
 
 
 def check_gps_inside_rwanda(data: Data) -> Finding:
-    """C12. A point north of Rwanda's northernmost point, or south of its
-    southernmost, is outside the country (reference.py gives the extreme
-    points and their source). Passing proves less: the box around Rwanda also
-    covers bits of its neighbours, so a point inside the box can still be
-    outside the border. A border map, or the Ministry's own facility list with
-    checked coordinates, would settle that."""
+    """C12. A Rwandan facility stands in Rwanda, so its point has to lie inside
+    the country's border, give or take the kilometre the border itself is good
+    to (borders.py). Passing proves less than it sounds: the point can still be
+    in the wrong place, which is what the next two checks look at."""
     f = data.typed["facilities"]
-    lat, lon = f["gps_lat"], f["gps_lon"]
-    north, south = lat > ref.NORTHERNMOST_LAT, lat < ref.SOUTHERNMOST_LAT
-    west, east = lon < ref.WESTERNMOST_LON, lon > ref.EASTERNMOST_LON
-    bad = north | south | west | east
-    where = np.select(
-        [north, south, west, east],
-        [
-            "north of Rwanda's northernmost point",
-            "south of Rwanda's southernmost point",
-            "west of Rwanda's westernmost point",
-            "east of Rwanda's easternmost point",
-        ],
-        "",
+    km = pd.Series(
+        [borders.km_outside(float(lat), float(lon)) for lat, lon in zip(f["gps_lat"], f["gps_lon"], strict=True)],
+        index=f.index,
+        dtype=float,
     )
-    detail = pd.Series(where, index=f.index)[bad] + " (" + lat[bad].astype(str) + ", " + lon[bad].astype(str) + ")"
-    parts = [
-        f"{int(m.sum())} {name}"
-        for m, name in (
-            (north, "too far north"),
-            (south, "too far south"),
-            (west, "too far west"),
-            (east, "too far east"),
-        )
-        if m.any()
-    ]
+    bad = km > borders.MARGIN_KM
     return Finding(
         "C12",
-        "GPS points fall within Rwanda's extremes",
-        "Latitude and longitude lie between Rwanda's extreme points",
+        "GPS points fall inside Rwanda",
+        f"Each point lies inside Rwanda's border, or less than {borders.MARGIN_KM:.0f} km outside it",
         "hard",
         "facilities",
         len(f),
         int(bad.sum()),
-        (f"{int(bad.sum())} facilities lie outside: " + ", ".join(parts) + ".")
+        f"{int(bad.sum())} of {len(f)} are outside the country, by up to {km.max():.0f} km."
         if bad.any()
-        else "All inside the box (which proves less than it sounds: see the docstring).",
-        _rows("facilities", f[bad], detail),
+        else "All inside.",
+        _rows("facilities", f[bad], km[bad].map(lambda d: f"{d:.0f} km outside Rwanda")),
     )
 
 
-def check_kigali_facilities_near_kigali(data: Data) -> Finding:
-    """C13. The City of Kigali covers 730 km2. A facility filed under
-    Kigali City but more than 30 km from the city's centre point is in the
-    wrong place (reference.KIGALI_RADIUS_KM explains the 30 km)."""
+def check_gps_in_own_province(data: Data) -> Finding:
+    """C13. A facility's point should fall in the province it is filed under.
+    I only ask this of the points inside Rwanda, so that no facility is counted
+    against both rules."""
     f = data.typed["facilities"]
-    kigali = f[f["province"] == "Kigali City"]
-    km = pd.Series(
-        haversine_km(kigali["gps_lat"], kigali["gps_lon"], ref.KIGALI_LAT, ref.KIGALI_LON), index=kigali.index
+    at = pd.Series(
+        [borders.province_at(float(lat), float(lon)) for lat, lon in zip(f["gps_lat"], f["gps_lon"], strict=True)],
+        index=f.index,
+        dtype=object,
     )
-    bad = km > ref.KIGALI_RADIUS_KM
+    inside = f[at.notna()]
+    own = inside["province"].astype(str).map(ref.PROVINCE_LABEL_IN_DATA)
+    away = pd.Series(
+        [
+            borders.km_outside(float(lat), float(lon), name) if isinstance(name, str) else 0.0
+            for lat, lon, name in zip(inside["gps_lat"], inside["gps_lon"], own, strict=True)
+        ],
+        index=inside.index,
+        dtype=float,
+    )
+    bad = away > borders.MARGIN_KM
     return Finding(
         "C13",
-        "Kigali City facilities are near Kigali",
-        f"Facilities in Kigali City lie within {ref.KIGALI_RADIUS_KM:.0f} km of Kigali's centre",
+        "GPS points fall in their own province",
+        "Each point inside Rwanda lies in the province its facility is filed under",
         "soft",
         "facilities",
-        len(kigali),
+        len(inside),
         int(bad.sum()),
-        f"{int(bad.sum())} of {len(kigali)} are further out; the furthest is {km.max():.0f} km away "
-        f"(median {km.median():.0f} km).",
-        _rows("facilities", kigali[bad], km[bad].round(0).astype(int).astype(str) + " km from Kigali's centre"),
+        f"{int(bad.sum())} of the {len(inside)} points inside Rwanda are in another province."
+        if bad.any()
+        else "All in their own province.",
+        _rows("facilities", inside[bad], "in " + at[inside.index][bad].astype(str) + ", not " + own[bad].astype(str)),
     )
 
 
@@ -910,7 +901,7 @@ def run_all(data: Data, hashes: dict[str, str], raw_dir: Path) -> list[Finding]:
         check_district_names(data),
         check_district_in_province(data),
         check_gps_inside_rwanda(data),
-        check_kigali_facilities_near_kigali(data),
+        check_gps_in_own_province(data),
         check_gps_clusters_by_district(data),
         check_name_matches_tier(data),
         check_births_add_up(data),

@@ -30,23 +30,6 @@ PROVINCE_LABEL_IN_DATA: dict[str, str] = {
     "Western": "Western",
 }
 
-# Rwanda's extreme points, in decimal degrees (south is negative). Source: Wikipedia,
-# "Geography of Rwanda", its extreme points table, https://en.wikipedia.org/wiki/Geography_of_Rwanda
-NORTHERNMOST_LAT = -1.04750  # 1 deg 02' 51" S, on the Uganda border
-SOUTHERNMOST_LAT = -2.83972  # 2 deg 50' 23" S, on the Burundi border
-WESTERNMOST_LON = 28.86167  # 28 deg 51' 42" E, in the Rusizi river
-EASTERNMOST_LON = 30.89917  # 30 deg 53' 57" E, in the Kagera river
-
-# Kigali's centre and the City of Kigali's area. Source: Wikipedia, "Kigali", its infobox,
-# https://en.wikipedia.org/wiki/Kigali
-KIGALI_LAT = -1.95250
-KIGALI_LON = 30.11500
-KIGALI_AREA_KM2 = 730
-# A circle of 730 km2 has a radius of about 15 km. I allow twice that, so only
-# clear misplacements fail: the city isn't a circle, and its centre point is
-# a convention, not its middle.
-KIGALI_RADIUS_KM = 30.0
-
 # The tiers in facilities.csv, read as Rwanda's levels of care.
 # Assumption: the match is my reading of the labels. They match the levels named in
 # Wikipedia's "Healthcare in Rwanda" (https://en.wikipedia.org/wiki/Healthcare_in_Rwanda)

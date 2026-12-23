@@ -47,8 +47,8 @@ def test_duplicates_and_missing_months(findings):
 
 def test_places(findings):
     assert findings["C10"].passed and findings["C11"].passed
-    assert findings["C12"].failed == 8  # GPS points outside Rwanda
-    assert findings["C13"].failed == 12 and findings["C13"].checked == 13  # far from Kigali
+    assert findings["C12"].failed == 57  # GPS points outside Rwanda
+    assert findings["C13"].failed == 46 and findings["C13"].checked == 60  # in another province
 
 
 def test_names_and_snapshots(findings):
