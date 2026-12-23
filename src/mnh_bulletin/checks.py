@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from . import labels
 from . import reference as ref
 from .parse import Data
 from .schema import SNAPSHOT_TABLES
@@ -229,7 +230,10 @@ def check_one_row_per_facility_month(data: Data) -> Finding:
     """C06. The clinical file should hold one report per facility per month.
     Two rows for the same month double that month in any total, which fakes a
     rise, and the file can't tell me which row is right: only the HMIS team can,
-    from DHIS2's own records."""
+    from DHIS2's own records.
+
+    When the doubled months are exactly the ones that 30-day steps would double,
+    I say so here, because then the likelier fault is the label (labels.py)."""
     c = data.typed["clinical_neonatal"]
     key = ["facility_id", "reporting_month"]
     dup = c.duplicated(key, keep=False)
@@ -244,6 +248,12 @@ def check_one_row_per_facility_month(data: Data) -> Finding:
         len(c),
         int(dup.sum()),
         f"{pairs} facility-months appear twice ({int(dup.sum())} rows), in {', '.join(months)}."
+        + (
+            " Counting 30 days at a time from the first month gives exactly these months, so the labels may"
+            " have slipped, with nothing filed twice. Ask whoever made the export."
+            if labels.slipped(c)
+            else ""
+        )
         if pairs
         else "Every facility-month appears once.",
         _rows("clinical_neonatal", c[dup], "this facility-month appears twice"),

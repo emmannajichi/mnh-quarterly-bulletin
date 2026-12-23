@@ -47,13 +47,23 @@ uv run mnh-bulletin run --data data --out output
 
 The bulletin is `output/bulletin.html`: one file that carries its own fonts and cover photo, so it opens offline with nothing to fetch, and prints on A4. The tables land in `output/tables/`, with `output/run.json` recording which files were read (their SHA-256), the quarter computed, and every check's result. Add `--db postgresql+psycopg://user:password@host:5432/dbname` to also load the tables into PostgreSQL.
 
+### If the month labels have slipped
+
+An export can hold twelve reports for each facility and still show two Januaries, two Marches and no February. That is what counting 30 days at a time from 1 January gives, instead of calendar months. When every facility's months follow that pattern, the first hard check says so, and `output/tables/month_readings.csv` shows each quarter's figures both ways: as filed, and with the rows read in the order they were filed.
+
+The bulletin takes the labels as filed and holds the doubled months back, until someone who owns the export confirms it. Then:
+
+```sh
+uv run mnh-bulletin run --data data --out output --months in-order
+```
+
 ## What a run does
 
 | Step | Module | What it does |
 | --- | --- | --- |
 | Read | `sources.py` | Finds the five files (or stops), records each file's SHA-256, reads every cell as text |
 | Type | `parse.py` | One rule per kind of column; a cell that breaks its rule is recorded, never guessed |
-| Check | `checks.py` | 26 checks, hard and soft, each with the rows that fail it and their line numbers |
+| Check | `checks.py`, `labels.py` | 26 checks, hard and soft, each with the rows that fail it and their line numbers; and whether doubled months look like slipped labels |
 | Decide | `prepare.py` | Holds back clinical rows that break a hard rule, repairs names and places by a stated rule, keeps soft flags in and lists them |
 | Compute | `metrics.py` | Deliveries, newborn death and stillbirth rates with 95% intervals, funnel positions, causes, the top 10 |
 | Write | `pipeline.py`, `load.py` | CSV tables and a manifest; PostgreSQL in three layers: `raw`, `checked`, `bulletin` |

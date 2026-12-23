@@ -1,9 +1,11 @@
 """The one command.
 
-    mnh-bulletin run [--data DIR] [--out DIR] [--db URL]
+    mnh-bulletin run [--data DIR] [--out DIR] [--months READING] [--db URL]
 
 --data  the folder with the five CSV exports (default: $MNH_DATA_DIR, else ./data)
 --out   where the bulletin, the tables and the run's manifest go (default: ./output)
+--months  as-filed (the default), or in-order when the month labels have slipped
+        and the export's owner has confirmed it (labels.py)
 --db    a PostgreSQL URL; without it (and without $MNH_DATABASE_URL) nothing
         is written to a database
 
@@ -19,7 +21,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from . import bulletin, load, pipeline
+from . import bulletin, labels, load, pipeline
 from .sources import MissingFileError, data_dir
 
 
@@ -29,6 +31,7 @@ def parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="read, check, compute and write one quarter's bulletin")
     r.add_argument("--data", type=Path, default=None, help="folder with the five CSV exports")
     r.add_argument("--out", type=Path, default=Path("output"), help="folder for the outputs")
+    r.add_argument("--months", choices=labels.READINGS, default=labels.AS_FILED, help="how to read the month labels")
     r.add_argument("--db", default=None, help="PostgreSQL URL (or set MNH_DATABASE_URL)")
     return p
 
@@ -37,7 +40,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     raw_dir = data_dir(args.data)
     try:
-        result = pipeline.run(raw_dir)
+        result = pipeline.run(raw_dir, args.months)
     except (MissingFileError, ValueError) as err:
         # A missing file, a renamed column or no complete quarter: say what and stop.
         print(f"Stopped: {err}", file=sys.stderr)

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from mnh_bulletin import checks, pipeline, prepare, sources
+from mnh_bulletin import checks, labels, pipeline, prepare, sources
 from mnh_bulletin.parse import Data
 
 pytestmark = pytest.mark.sample
@@ -85,3 +85,16 @@ def test_the_run_reports_the_quarter_it_computed(run):
     assert (run.quarter, run.previous) == ("2024 Q3", "2024 Q2")
     assert run.facts["usable months"][0] == "2024-04" and run.facts["usable months"][-1] == "2024-11"
     assert run.facts["deaths dispersion"]["dispersion"] == 0.26  # far below 1: less spread than chance
+
+
+def test_the_months_look_slipped_and_both_readings_agree_on_the_quarter(sample_data, sample_dir):
+    """All 117 facilities follow 30-day steps from 1 January. Read in order, the year is
+    complete, and the third quarter still shows no real change."""
+    assert labels.slipped(sample_data.typed["clinical_neonatal"])
+    both = labels.readings(sample_data.typed["clinical_neonatal"]).set_index(["reading", "quarter"])["deliveries"]
+    assert both["as-filed"].tolist() == [73553, 55911, 54544, 36961]
+    assert both["in-order"].tolist() == [55384, 55537, 54886, 55162]
+    in_order = pipeline.run(sample_dir, labels.IN_ORDER)
+    assert (in_order.quarter, in_order.previous) == ("2024 Q4", "2024 Q3")
+    assert in_order.tables["withheld_months"].empty
+    assert in_order.facts["held back rows"] == 0

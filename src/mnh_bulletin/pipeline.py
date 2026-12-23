@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from . import checks, prepare
+from . import checks, labels, prepare
 from . import metrics as m
 from .checks import Finding
 from .parse import Data, build
@@ -40,22 +40,28 @@ class Run:
     started: str = ""
 
 
-def run(raw_dir: Path) -> Run:
-    """Everything a bulletin needs, computed from the five files in raw_dir."""
+def run(raw_dir: Path, months: str = labels.AS_FILED) -> Run:
+    """Everything a bulletin needs, computed from the five files in raw_dir.
+
+    months says how to read the month labels: as filed, or in the order the rows
+    were filed when the labels have slipped (labels.py says how I can tell)."""
     started = datetime.now(UTC).isoformat(timespec="seconds")
     raw, hashes = read_all(raw_dir)
     data = build(raw)
+    month_readings = labels.readings(data.typed["clinical_neonatal"])
+    if months == labels.IN_ORDER:
+        data.typed["clinical_neonatal"] = labels.in_order(data.typed["clinical_neonatal"])
     findings = checks.run_all(data, hashes, raw_dir)
     treated = prepare.treatment(findings)
     usable = prepare.usable_clinical(data, treated)
     quarter, previous = m.latest_complete_quarter(usable)
-    labels = m.facility_labels(data)
+    named = m.facility_labels(data)
 
-    funnel_deaths = m.facility_funnel(usable, labels, quarter)
-    funnel_still = m.facility_funnel(usable, labels, quarter, "stillbirths", "total_deliveries")
+    funnel_deaths = m.facility_funnel(usable, named, quarter)
+    funnel_still = m.facility_funnel(usable, named, quarter, "stillbirths", "total_deliveries")
     tables = {
         "deliveries": m.deliveries(usable, quarter, previous),
-        "top_ten": m.top_ten(usable, labels, quarter, previous),
+        "top_ten": m.top_ten(usable, named, quarter, previous),
         "newborn_rates": m.newborn_rates(usable, quarter),
         "newborn_rates_previous": m.newborn_rates(usable, previous),
         "causes": m.causes(usable, quarter),
@@ -64,16 +70,18 @@ def run(raw_dir: Path) -> Run:
         "monthly_stillbirths": m.monthly_rates(usable, "stillbirths", "total_deliveries"),
         "funnel_deaths": funnel_deaths,
         "funnel_stillbirths": funnel_still,
-        "facility_change": m.facility_change(usable, labels, quarter=quarter, previous=previous),
+        "facility_change": m.facility_change(usable, named, quarter=quarter, previous=previous),
         "query_list": prepare.query_list(treated),
         "withheld_months": prepare.withheld_months(data),
+        "month_readings": month_readings,
         "name_repairs": prepare.name_repairs(data, treated),
-        "facility_months": m.facility_months(usable, labels),
+        "facility_months": m.facility_months(usable, named),
     }
     facts = {
         "quarter": quarter,
         "previous": previous,
         "facilities": int(data.typed["facilities"]["facility_id"].nunique()),
+        "month labels read": months,
         "usable months": sorted(str(p) for p in usable["reporting_month"].unique()),
         "deaths change": m.rate_change(usable, "newborn_deaths", "live_births", quarter, previous),
         "stillbirths change": m.rate_change(usable, "stillbirths", "total_deliveries", quarter, previous),
