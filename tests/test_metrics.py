@@ -17,12 +17,44 @@ from tests.helpers import clinical_row, data_of
 EXACT = {5: (1.6235, 11.6683), 10: (4.7954, 18.3904), 100: (81.3644, 121.6299)}
 
 
+def exact_interval(count: int) -> tuple[float, float]:
+    """The exact 95% interval, found by halving a range until each limit is pinned down.
+
+    It's slow and needs no statistics library, so it's fine here and I wouldn't use it in the
+    bulletin's own code.
+    """
+
+    def at_most(k: int, mean: float) -> float:
+        term = total = math.exp(-mean)
+        for j in range(1, k + 1):
+            term *= mean / j
+            total += term
+        return total
+
+    def halve(too_small, low: float, high: float) -> float:
+        for _ in range(60):
+            middle = (low + high) / 2
+            low, high = (middle, high) if too_small(middle) else (low, middle)
+        return low
+
+    return (
+        halve(lambda mean: 1 - at_most(count - 1, mean) < 0.025, 0, count),
+        halve(lambda mean: at_most(count, mean) > 0.025, count, 3 * count + 12),
+    )
+
+
 @pytest.mark.parametrize("count", sorted(EXACT))
-def test_byar_is_within_one_and_a_half_percent_of_exact(count):
-    low, high = m.byar_interval(count)
-    exact_low, exact_high = EXACT[count]
-    assert math.isclose(low, exact_low, rel_tol=0.015)
-    assert math.isclose(high, exact_high, rel_tol=0.015)
+def test_my_exact_interval_matches_the_published_tables(count):
+    for mine, published in zip(exact_interval(count), EXACT[count], strict=True):
+        assert math.isclose(mine, published, rel_tol=1e-4)
+
+
+def test_byar_is_within_one_percent_of_exact_from_five_events_up():
+    for count in range(5, 401):
+        for quick, exact in zip(m.byar_interval(count), exact_interval(count), strict=True):
+            assert math.isclose(quick, exact, rel_tol=0.01), count
+    # Below five it drifts, and at a single event the lower limit is no use at all.
+    assert m.byar_interval(1)[0] < 0.6 * exact_interval(1)[0]
 
 
 def test_byar_zero_and_negative():

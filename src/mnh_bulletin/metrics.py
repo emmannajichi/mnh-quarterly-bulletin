@@ -49,9 +49,11 @@ def byar_interval(count: int, z: float = Z95) -> tuple[float, float]:
     """95% interval for a Poisson count, by Byar's approximation.
 
     I use Byar rather than the exact (chi-squared) interval so the code needs no
-    statistics library. From 5 events up it lands within about 1% of the exact
-    interval (tests/test_metrics.py checks this), and the counts in the
-    bulletin run in the hundreds.
+    statistics library. From 5 events up it lands within 1% of the exact interval
+    (tests/test_metrics.py tries every count to 400), and the counts in the
+    bulletin run in the hundreds. Below 5 it drifts, and for a single event the
+    lower limit is about half of what it should be, so I'd change the method
+    before printing a rate for one small facility.
     """
     if count < 0:
         raise ValueError("a count can't be negative")
