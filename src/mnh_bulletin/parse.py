@@ -1,0 +1,139 @@
+"""Turn the raw text into typed columns: one deliberate rule per kind.
+
+Why text first: sources.read_raw reads every cell as text, so nothing gets
+converted by accident. Each kind of column (schema.py) then gets exactly one
+rule here, and a cell that breaks its rule is recorded as a problem, never
+dropped or guessed. In the sample's five files every cell passes. The
+rules still earn their place: the next monthly export may not be so tidy,
+and a pipeline that guesses is one nobody can audit.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pandas as pd
+
+from .schema import SCHEMA, Column
+
+COUNT = r"\d+"
+DECIMAL = r"-?\d+(?:\.\d+)?"
+PERCENT = r"(\d+(?:\.\d+)?)%"
+MONTH = r"\d{4}-(?:0[1-9]|1[0-2])"
+NEVER = "Never"
+
+PROBLEM_COLUMNS = ["table", "line", "column", "value", "problem"]
+
+
+@dataclass
+class Parsed:
+    data: pd.DataFrame  # typed values; the index is the line number in the raw file
+    problems: pd.DataFrame  # one row per cell that broke its column's rule
+
+
+@dataclass
+class Data:
+    """Everything the checks need: the raw text, the typed values, the problems."""
+
+    raw: dict[str, pd.DataFrame]
+    typed: dict[str, pd.DataFrame]
+    problems: pd.DataFrame
+
+
+def to_month(text: pd.Series) -> pd.Series:
+    """YYYY-MM text to a monthly period; anything else becomes NaT."""
+    return pd.Series(pd.PeriodIndex(text, freq="M"), index=text.index)
+
+
+def parse_column(raw: pd.Series, col: Column) -> tuple[dict[str, pd.Series], pd.Series, str]:
+    """Return the typed series (one, or two for month_or_never), a mask of the
+    cells that broke the rule, and the rule they broke, in words."""
+    text = raw.str.strip()
+    kind = col.kind
+
+    if kind == "count":
+        ok = text.str.fullmatch(COUNT)
+        whole = pd.to_numeric(text.where(ok), errors="coerce").astype("Int64")
+        return {col.name: whole}, ~ok, "not a whole number of 0 or more"
+
+    if kind == "decimal":
+        ok = text.str.fullmatch(DECIMAL)
+        decimal = pd.to_numeric(text.where(ok), errors="coerce").astype("float64")
+        return {col.name: decimal}, ~ok, "not a number"
+
+    if kind == "percent":
+        # Stored as text like "63%" (seven columns do this). I keep the number on a 0 to 100
+        # scale, not 0 to 1, because that's how every reader of the bulletin
+        # will say it out loud.
+        number = pd.to_numeric(text.str.extract(rf"^{PERCENT}$", expand=False), errors="coerce")
+        ok = number.between(0, 100)
+        return {col.name: number.where(ok)}, ~ok, "not a percentage from 0% to 100%"
+
+    if kind == "month":
+        ok = text.str.fullmatch(MONTH)
+        return {col.name: to_month(text.where(ok))}, ~ok, "not a YYYY-MM month"
+
+    if kind == "month_or_never":
+        # "Never" is an answer, not a blank: "the protocol was never
+        # updated" may be exactly what a reader needs to know. So I keep it as
+        # its own True/False column beside the date instead of folding it into
+        # "missing", where it would look like nobody answered.
+        never = text.eq(NEVER)
+        is_month = text.str.fullmatch(MONTH)
+        both = {col.name: to_month(text.where(is_month)), f"{col.name}_never": never}
+        return both, ~(never | is_month), "neither a YYYY-MM month nor 'Never'"
+
+    if kind == "category":
+        ok = text.isin(col.allowed)
+        answers = pd.Series(
+            pd.Categorical(text.where(ok), categories=list(col.allowed), ordered=col.ordinal),
+            index=raw.index,
+        )
+        return {col.name: answers}, ~ok, "not one of: " + ", ".join(col.allowed)
+
+    # id, place and text stay text. The only rule here is "not blank"; the
+    # real tests (ID format, official district names) are checks in checks.py.
+    ok = text.ne("")
+    return {col.name: text}, ~ok, "blank"
+
+
+def parse_table(table: str, raw: pd.DataFrame) -> Parsed:
+    """Type every column of one table, collecting the cells that break a rule."""
+    expected = [col.name for col in SCHEMA[table]]
+    if list(raw.columns) != expected:
+        # If a future export renames, drops or reorders a column, I want the run
+        # to stop here, loudly, rather than compute a metric from the wrong column.
+        raise ValueError(
+            f"{table}: the columns differ from the schema.\n  found:    {list(raw.columns)}\n  expected: {expected}"
+        )
+    typed: dict[str, pd.Series] = {}
+    problems: list[pd.DataFrame] = []
+    for col in SCHEMA[table]:
+        values, bad, why = parse_column(raw[col.name], col)
+        typed.update(values)
+        if bad.any():
+            hits = raw.loc[bad, col.name]
+            problems.append(
+                pd.DataFrame(
+                    {
+                        "table": table,
+                        "line": hits.index,
+                        "column": col.name,
+                        "value": hits.to_numpy(),
+                        "problem": why,
+                    }
+                )
+            )
+    found = pd.concat(problems, ignore_index=True) if problems else pd.DataFrame(columns=PROBLEM_COLUMNS)
+    return Parsed(pd.DataFrame(typed, index=raw.index), found)
+
+
+def build(raw: dict[str, pd.DataFrame]) -> Data:
+    """Parse every table and gather all problems in one place."""
+    parsed = {table: parse_table(table, frame) for table, frame in raw.items()}
+    problems = [p.problems for p in parsed.values() if len(p.problems)]
+    return Data(
+        raw=raw,
+        typed={table: p.data for table, p in parsed.items()},
+        problems=pd.concat(problems, ignore_index=True) if problems else pd.DataFrame(columns=PROBLEM_COLUMNS),
+    )

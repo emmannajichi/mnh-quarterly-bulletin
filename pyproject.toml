@@ -1,0 +1,73 @@
+[project]
+name = "mnh-quarterly-bulletin"
+version = "0.1.0"
+description = "Builds a quarterly maternal and newborn health bulletin from HMIS exports: checks first, then metrics with their uncertainty."
+readme = "README.md"
+authors = [{ name = "Emmanuel Nnajiofor" }]
+requires-python = ">=3.14"
+dependencies = [
+    "numpy==2.5.5",
+    "pandas==3.1.2",
+    "psycopg[binary]==3.3.10",
+    "sqlalchemy==2.1.10",
+]
+
+[project.scripts]
+mnh-bulletin = "mnh_bulletin.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy==2.5.0",
+    "pandas-stubs==3.1.2.261202",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "mnh_bulletin"
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+# The dashboard script runs inside the Superset image, on its Python 3.10.
+per-file-target-version = { "superset/*.py" = "py310" }
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4"]
+
+[tool.ruff.lint.isort]
+# The superset/ folder holds the dashboard build, which imports the real Superset package.
+known-third-party = ["superset"]
+
+[tool.mypy]
+python_version = "3.14"
+files = ["src"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "sample: needs the five sample CSVs (skipped when data/ doesn't hold them)",
+    "db: needs PostgreSQL at MNH_TEST_DATABASE_URL (skipped when it isn't set)",
+]
+
+[tool.coverage.run]
+source = ["mnh_bulletin"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true

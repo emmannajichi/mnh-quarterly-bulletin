@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+
+# The input exports never go in the repo: copy them into data/ to run (see data/README.md).
+data/*
+!data/README.md
+
+# What a run writes. The folder itself stays, so Docker can mount it as you.
+output/*
+!output/.gitkeep
+
+# Local settings
+.env
