@@ -1,9 +1,9 @@
 """The bulletin: one HTML page from one run.
 
 A cover opens it, as agency reports open: a photo and the title, with no data
-on it. Then I put the story first: the quarter in two sentences and four
-figures, four main points and a "Before you use these figures" box, all on one printed
-page; the detail follows, a page or two per section, with reporting and the
+on it. Then I put the story first: the quarter in two sentences, a short table of its
+figures beside the quarter before, four main points and "Before you use these figures", all on
+one printed page; the detail follows, a page or two per section, with reporting and the
 data we don't have last. Every section opens with a sentence that says what it shows, because a
 busy reader may read nothing else. A contents box lists the bulletin's seven
 standard items and where each one is, so a reader who knows the old bulletin
@@ -23,10 +23,10 @@ fact into the text, and each sentence's wording follows its number's sign
 the words change with it. Every value read from the files is escaped before it
 goes into the page.
 
-The page is one HTML file with its CSS, charts (SVG), font and cover photo
+The page is one HTML file with its CSS, charts (SVG), fonts and cover photo
 inside: no scripts and nothing to fetch, so it opens on a phone over a weak
-connection and prints on A4. The font and the photo are most of its weight:
-about 200 KB of the 270 KB page the sample data makes. Each chart comes in two
+connection and prints on A4. The fonts and the photo are most of its weight:
+about 270 KB of the 350 KB page the sample data makes. Each chart comes in two
 sizes, one for phones and one for wider screens and print, and carries a text
 description for screen readers. Figures and tables are numbered by section,
 and each names its source.
@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import html
 import math
+import re
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from datetime import datetime
 from itertools import count
@@ -89,20 +90,20 @@ GAPS = (
     (
         "gap-anc",
         "Antenatal care visits",
-        "Visits by facility and month, from DHIS2's antenatal care data.",
-        "The Ministry's HMIS unit.",
+        "They need visits by facility and month, from DHIS2's antenatal care data.",
+        "Ask the Ministry's HMIS unit.",
     ),
     (
         "gap-complications",
         "Maternal complications",
-        "The maternal section of each facility's monthly report.",
-        "The HMIS unit and the maternal health programme.",
+        "They need the maternal section of each facility's monthly report.",
+        "Ask the HMIS unit or the maternal health programme.",
     ),
     (
         "gap-timeliness",
         "Report timeliness",
-        "The date each monthly report reached DHIS2. DHIS2 may already record it: to confirm.",
-        "The HMIS unit.",
+        "It needs the date each monthly report reached DHIS2, which DHIS2 may already record.",
+        "Ask the HMIS unit.",
     ),
 )
 
@@ -150,6 +151,18 @@ def as_float(x: Any) -> float:
 
 def esc(s: object) -> str:
     return html.escape(str(s), quote=True)
+
+
+def curly(page: str) -> str:
+    """Printed quotation marks and apostrophes in the words of a page, leaving its tags alone.
+
+    The code keeps the straight ones, because they are easier to type and to test."""
+
+    def words(text: str) -> str:
+        text = re.sub(r"(^|[\s(])(?:&quot;|\")", "\\1\u201c", text)
+        return re.sub(r"&quot;|\"", "\u201d", re.sub(r"&#x27;|'", "\u2019", text))
+
+    return "".join(part if part.startswith("<") else words(part) for part in re.split(r"(<[^>]*>)", page))
 
 
 def num(x: Any) -> str:
@@ -413,15 +426,12 @@ def legend(items: Sequence[tuple[str, str]]) -> str:
 
 
 def gap_box(anchor: str, title: str, needs: str, who: str) -> str:
-    return (
-        f'<div class="gap" id="{anchor}"><p class="gap-title">{esc(title)}</p><p class="state">Not in this data.</p>'
-        f'<p><span class="k">Needs:</span> {esc(needs)}</p><p><span class="k">Who holds it:</span> {esc(who)}</p></div>'
-    )
+    return f'<div class="gap" id="{anchor}"><p class="gap-title">{esc(title)}</p><p>{esc(needs)} {esc(who)}</p></div>'
 
 
 def caption(label: str, title: str) -> str:
     """A table's number and title, as every figure and table carries them."""
-    return f'<caption><span class="fn">{esc(label)}</span><span class="t">{esc(title)}</span></caption>'
+    return f'<caption><span class="fn">{esc(label)}</span> <span class="t">{esc(title)}</span></caption>'
 
 
 def bar_table(label: str, title: str, head: tuple[str, str, str], rows: Sequence[tuple[str, str, float, str]]) -> str:
@@ -509,10 +519,11 @@ class Bulletin:
     # -------------------------------------------------------- charts
 
     def chart_levels(self, width: int, cls: str) -> str:
-        """Newborn deaths per 1,000 by level: this quarter with its 95% interval, the one before as a ring."""
+        """Newborn deaths per 1,000 by level: this quarter with its 95% interval, and the one before as a
+        ring just under it. On one line the two would hide each other, because most rates barely moved."""
         narrow = width < 500
         left, right = (128, 40) if narrow else (170, 56)
-        top, row_h, gap, bottom = 4, 32 if width < 400 else 36, 12, 26
+        top, row_h, gap, bottom = 4, 38 if width < 400 else 40, 12, 26
         rows = self.rates.to_dict("records")
         prev = {
             str(t): float(v) for t, v in zip(self.rates_prev["tier"], self.rates_prev["deaths per 1,000"], strict=True)
@@ -539,14 +550,15 @@ class Bulletin:
                 p.append(ln(0, y0 - gap / 2, width, y0 - gap / 2, "rule-strong"))
             p.append(tx(left - 10, cy + 4.5, LEVELS.get(tier, tier), "lab strong" if last else "lab", "end"))
             lo, hi = x(float(r["deaths low"])), x(float(r["deaths high"]))
+            now_y, before_y = cy - 5, cy + 10
             p += [
-                ln(lo, cy, hi, cy, "whisker"),
-                ln(lo, cy - 5, lo, cy + 5, "whisker"),
-                ln(hi, cy - 5, hi, cy + 5, "whisker"),
+                ln(lo, now_y, hi, now_y, "whisker"),
+                ln(lo, now_y - 5, lo, now_y + 5, "whisker"),
+                ln(hi, now_y - 5, hi, now_y + 5, "whisker"),
             ]
             if tier in prev:
-                p.append(f'<circle class="prev" cx="{x(prev[tier]):.1f}" cy="{cy:.1f}" r="4.5"/>')
-            p.append(f'<circle class="dot" cx="{x(float(r["deaths per 1,000"])):.1f}" cy="{cy:.1f}" r="5.5"/>')
+                p.append(f'<circle class="prev" cx="{x(prev[tier]):.1f}" cy="{before_y:.1f}" r="4"/>')
+            p.append(f'<circle class="dot" cx="{x(float(r["deaths per 1,000"])):.1f}" cy="{now_y:.1f}" r="6"/>')
             p.append(tx(width - 2, cy + 4.5, dec(r["deaths per 1,000"]), "val", "end"))
         desc = "; ".join(
             f"{LEVELS.get(str(r['tier']), str(r['tier']))} {dec(r['deaths per 1,000'])} (95% interval "
@@ -1030,37 +1042,45 @@ class Bulletin:
             return f"{first} {self.rates_title()}; the {still} rate shows no real change."
         return f"{first} {self.rates_title()}, by more than chance alone produces."
 
-    def glance(self) -> str:
-        """The page's one focal point, on the cover's blue: the verdict, then the four figures behind it."""
+    def table_quarter(self, label: str) -> str:
+        """The quarter's figures, each beside the quarter before, and whether the change is more than
+        chance alone makes.
+
+        They used to be four big numbers in a panel. A big number on its own is the one that gets
+        copied into a speech, so here nobody can read a figure without reading its comparison."""
         now, before, pct = self.deliveries_change()
-        if now == before:
-            moved = "the same number as"
-        elif round(abs(pct), 1) == 0:
-            moved = "about as many as"
-        else:
-            moved = f"{dec(abs(pct))}% {'more' if pct > 0 else 'fewer'} than"
-
-        def against(ch: dict[str, Any]) -> str:
-            was = f"{dec(ch['previous'])} in {self.prev_span}"
-            if ch["within chance"]:
-                return f"no real change from {was}"
-            return f"{'up' if ch['change'] > 0 else 'down'} from {was}"
-
-        dc, sc = self.r.facts["deaths change"], self.r.facts["stillbirths change"]
-        cells = [
-            (num(now), "deliveries", f"{moved} in {self.prev_span}"),
-            (dec(dc["current"]), "newborn deaths per 1,000 live births", against(dc)),
-            (dec(sc["current"]), "stillbirths per 1,000 births", against(sc)),
-            (num(self.total), "facilities", "all in the sample data" if self.sample else "in these exports"),
-        ]
-        return (
-            f'<div class="glance"><p class="verdict">{esc(self.verdict())}</p><ul class="keys">'
-            + "".join(
-                f'<li><span class="n">{n}</span> <span class="l">{esc(label)}</span> '
-                f'<span class="c">{esc(note)}</span></li>'
-                for n, label, note in cells
+        rows = [
+            (
+                "Deliveries",
+                num(before),
+                num(now),
+                f'{signed(now - before)} <span class="pct">({signed_pct(pct)}%)</span>',
+                m.within_chance(now, before),
             )
-            + "</ul></div>"
+        ]
+        for name, fact in (
+            ("Newborn deaths per 1,000 live births", "deaths change"),
+            ("Stillbirths per 1,000 births", "stillbirths change"),
+        ):
+            ch = self.r.facts[fact]
+            # The change is worked out from the rounded rates, so a reader who subtracts one
+            # column from the other gets the third.
+            old, new = round(float(ch["previous"]), 1), round(float(ch["current"]), 1)
+            rows.append((name, dec(old), dec(new), signed_pct(new - old), bool(ch["within chance"])))
+        body = "".join(
+            f'<tr><th scope="row">{esc(name)} <span class="fmeta">{old} in {esc(self.prev_span)}</span></th>'
+            f'<td class="num col">{old}</td><td class="num now">{new}</td><td class="num">{change}</td>'
+            f'<td class="num">{"No" if chance else "Yes"}</td></tr>'
+            for name, old, new, change, chance in rows
+        )
+        return (
+            f'<div class="table-wrap"><table class="quarter">{caption(label, "The quarter in figures")}'
+            f'<thead><tr><th scope="col">Indicator</th><th class="num col" scope="col">{esc(self.prev_span)}</th>'
+            f'<th class="num" scope="col">{esc(self.q_span)}</th><th class="num" scope="col">Change</th>'
+            '<th class="num" scope="col">More than chance?</th></tr></thead><tbody>'
+            + body
+            + "</tbody></table></div>"
+            + self.source(f"monthly facility reports, {self.prev_span} and {self.q_span}")
         )
 
     def lead_deliveries(self) -> str:
@@ -1104,7 +1124,7 @@ class Bulletin:
     @staticmethod
     def figcaption(label: str, title: str) -> str:
         """A figure's number and title. The title names the measure, not the finding."""
-        return f'<figcaption><span class="fn">{esc(label)}</span><span class="t">{esc(title)}</span></figcaption>'
+        return f'<figcaption><span class="fn">{esc(label)}</span> <span class="t">{esc(title)}</span></figcaption>'
 
     def fig_levels(self, label: str) -> str:
         return (
@@ -1292,17 +1312,16 @@ class Bulletin:
             + self.source(f"monthly facility reports, {self.prev_span} and {self.q_span}")
         )
 
-    def mover_figure(self) -> str:
+    def mover_note(self) -> str:
         """Beside the deliveries table: the level that moved most, and whether one facility explains it."""
         now, before, pct = self.deliveries_change()
         if round(abs(pct), 1) == 0:
             return ""
         tier, change, level_pct = self.biggest_mover()
-        text = (
-            f"at {esc(LEVELS.get(tier, tier).lower())}, the largest {'rise' if now > before else 'fall'} of any "
-            f"level.{self.one_facility(tier, change)}"
+        return (
+            f"<p>The largest {'rise' if now > before else 'fall'} was at "
+            f"{esc(LEVELS.get(tier, tier).lower())}, {signed_pct(level_pct)}%.{self.one_facility(tier, change)}</p>"
         )
-        return f'<div class="figs"><p class="n">{signed_pct(level_pct)}%</p><p class="l">{text}</p></div>'
 
     def table_causes(self, label: str) -> str:
         c = self.r.tables["causes"]
@@ -1423,15 +1442,17 @@ class Bulletin:
             f"{as_supplied(c['supplied highest %'])}%, but what they measure isn't stated."
         )
         return (
-            '<aside class="caveats" aria-labelledby="cav"><h2 id="cav">Before you use these figures</h2><ul>'
+            '<aside class="caveats" aria-labelledby="cav">'
+            '<h2 id="cav"><span>Before you use these figures</span></h2><ul>'
             + "".join(f"<li>{esc(i)}</li>" for i in items)
             + "</ul></aside>"
         )
 
     def contents(self) -> str:
         items = "".join(
-            f'<li><a href="#{anchor}">{esc(label)}</a> <span class="state">Section {number}'
-            f"{': ' + esc(state) if state else ''}</span></li>"
+            f'<li><span class="in"><span class="visually-hidden">Section </span>{number}</span> '
+            f'<span><a href="#{anchor}">{esc(label)}</a>'
+            f"{f' <span class="state">{esc(state)}</span>' if state else ''}</span></li>"
             for anchor, label, state, number in CONTENTS
         )
         return f'<nav class="toc" aria-label="Contents"><p class="toc-title">In this bulletin</p><ol>{items}</ol></nav>'
@@ -1473,8 +1494,8 @@ class Bulletin:
             + '</ul><div class="colophon"><div><p class="nh">About this bulletin</p>'
             f"<p>A prototype, made by a script from {source}, {esc(self.made)}. Not a Ministry of Health "
             f'publication.</p></div><div><p class="nh">Cover photo</p><p>{PHOTO_CREDIT}</p></div>'
-            '<div><p class="nh">Type</p><p>Source Serif 4 and Source Sans 3, by Adobe, under the SIL Open Font '
-            "License 1.1.</p></div></div></section>"
+            '<div><p class="nh">Type</p><p>Archivo by Omnibus-Type and Literata by TypeTogether, under the SIL Open '
+            "Font License 1.1.</p></div></div></section>"
         )
 
     def cover(self) -> str:
@@ -1485,9 +1506,9 @@ class Bulletin:
         return (
             '<header class="cover" aria-labelledby="title">'
             f'<div class="photo"><img src="{photo(COVER_PHOTO)}" width="1240" height="947" alt="{esc(COVER_ALT)}">'
-            '</div><div class="band"><p class="kick">Quarterly bulletin</p>'
-            '<h1 id="title">Maternal and newborn health</h1>'
-            f'<div class="when"><p class="qtr">{esc(self.q_span)}</p><p class="iss">Issue {esc(self.q)}</p></div></div>'
+            '</div><div class="band"><h1 id="title">Maternal and newborn health</h1>'
+            f'<div class="when"><p class="qtr">{esc(self.q_span)}</p>'
+            f'<p class="iss">Quarterly bulletin<br>Issue {esc(self.q)}</p></div></div>'
             '<div class="stripe" aria-hidden="true"><i></i><i></i><i></i></div>'
             f'<p class="proto">{esc(self.proto_line())}</p></header>'
         )
@@ -1495,7 +1516,7 @@ class Bulletin:
     @staticmethod
     def heading(number: int, anchor: str, title: str, sub: str = "") -> str:
         under = f'<p class="sub">{esc(sub)}</p>' if sub else ""
-        return f'<div class="opener"><h2 id="{anchor}"><span class="no">{number}</span>{esc(title)}</h2>{under}</div>'
+        return f'<div class="opener"><h2 id="{anchor}"><span class="no">{number}</span> {esc(title)}</h2>{under}</div>'
 
     def body(self) -> str:
         """The sections in reading order. Each is a grid of rows: a main cell (m) with its side cell
@@ -1507,8 +1528,9 @@ class Bulletin:
         scores, table = self.block_completeness("Table 4.1")
         return (
             '<section class="sec" id="this-quarter" aria-labelledby="h-1">'
-            + self.heading(1, "h-1", "This quarter", f"{self.q_span}, compared with {self.prev_span}")
-            + self.glance()
+            + self.heading(1, "h-1", "This quarter", f"{num(self.total)} facilities, {self.q_span}")
+            + f'<p class="verdict">{esc(self.verdict())}</p>'
+            + f'<div class="span">{self.table_quarter("Table 1.1")}</div>'
             + f'<div class="m">{self.findings()}</div>'
             + f'<div class="sd">{self.block_caveats()}{self.contents()}</div>'
             + "</section>"
@@ -1516,7 +1538,7 @@ class Bulletin:
             + self.heading(2, "h-2", "Where the deliveries were")
             + self.lead_deliveries()
             + f'<div class="span">{self.table_top10("Table 2.1")}</div>'
-            + f'<div class="m">{self.table_deliveries("Table 2.2")}</div><div class="sd">{self.mover_figure()}</div>'
+            + f'<div class="m">{self.table_deliveries("Table 2.2")}</div><div class="sd">{self.mover_note()}</div>'
             + "</section>"
             + '<section class="sec new-page" id="outcomes" aria-labelledby="h-3">'
             + self.heading(3, "h-3", "Newborn outcomes")
@@ -1541,9 +1563,9 @@ class Bulletin:
     def page_css(self) -> str:
         """A4 pages: a running head with the title and the quarter, and at the foot the prototype
         line and the page number. The cover is a page of its own, with no margin and neither."""
-        box = "font:600 8pt 'Source Sans 3',Arial,sans-serif;color:#4A535A"
+        box = "font:500 8.8pt Archivo,Arial,sans-serif;color:#000"
         head = f"{box};vertical-align:bottom;padding-bottom:1.8mm;margin-bottom:8mm;border-bottom:.8mm solid #0B4A75"
-        foot = f"{box};vertical-align:top;padding-top:2.5mm;border-top:.3mm solid #D5DBDF"
+        foot = f"{box};vertical-align:top;padding-top:2.5mm"
         return (
             "@page{size:A4;margin:27mm 18mm 19mm;"
             f'@top-left{{content:"Maternal and newborn health";{head}}}'
@@ -1560,7 +1582,8 @@ class Bulletin:
             '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f"<title>{esc(title)}</title>\n<style>{FONT_FACE}{CSS}{self.page_css()}</style>\n</head>\n<body>\n"
-            f'{self.cover()}\n<main class="doc">\n{self.body()}\n</main>\n</body>\n</html>\n'
+            + curly(f'{self.cover()}\n<main class="doc">\n{self.body()}\n</main>')
+            + "\n</body>\n</html>\n"
         )
         if "\u2014" in text:
             # The writing style isn't settled yet; until it is, no em dashes.

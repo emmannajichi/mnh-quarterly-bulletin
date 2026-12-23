@@ -28,6 +28,8 @@ def text_of(page: str) -> str:
     page = re.sub(r"<svg.*?</svg>", " ", page, flags=re.S)
     words = re.sub(r"<[^>]+>", " ", page)
     words = words.replace("&#x27;", "'").replace("&quot;", '"').replace("&amp;", "&")
+    # The page prints curly quotation marks; the tests read more easily with straight ones.
+    words = words.translate({0x2019: "'", 0x201C: '"', 0x201D: '"'})
     return re.sub(r"\s+", " ", words).replace(" .", ".").replace(" ,", ",").replace(" :", ":")
 
 
@@ -87,7 +89,7 @@ def test_the_cover_comes_first(page: str):
 
 
 def test_the_fonts_and_the_photo_credit_are_inside(page: str):
-    for family in ("Source Sans 3", "Source Serif 4"):
+    for family in ("Archivo", "Literata"):
         assert re.search(rf"@font-face\{{font-family:'{family}';[^}}]*src:url\(data:font/woff2;base64,", page), family
     words = text_of(page)
     # The photo's licence asks for the credit, the licence and a note of the change.
@@ -96,10 +98,27 @@ def test_the_fonts_and_the_photo_credit_are_inside(page: str):
     assert "SIL Open Font License 1.1" in words
 
 
+def test_quotation_marks_are_curly_on_the_page_and_nowhere_else(page: str):
+    body = re.sub(r"<[^>]+>", " ", page.split("<body>", 1)[1])
+    assert "'" not in body and '"' not in body and "&#x27;" not in body and "&quot;" not in body
+    assert bulletin.curly('<a href="#x">it&#x27;s "so"</a> ("no")') == (
+        '<a href="#x">it\u2019s \u201cso\u201d</a> (\u201cno\u201d)'
+    )
+
+
 def test_figures_and_tables_are_numbered_and_sourced(page: str):
     labels = re.findall(r'<span class="fn">([^<]+)</span>', page)
     # The made-up exports have too few facilities for the funnel chart, so section 3 has two figures.
-    assert labels == ["Table 2.1", "Table 2.2", "Figure 3.1", "Figure 3.2", "Table 3.1", "Table 3.2", "Table 4.1"]
+    assert labels == [
+        "Table 1.1",
+        "Table 2.1",
+        "Table 2.2",
+        "Figure 3.1",
+        "Figure 3.2",
+        "Table 3.1",
+        "Table 3.2",
+        "Table 4.1",
+    ]
     sources = re.findall(r'<p class="src">([^<]+)</p>', page)
     assert len(sources) == len(labels)
     assert all(s.startswith("Source: ") and "sample data" not in s for s in sources)
@@ -150,7 +169,7 @@ def test_names_from_the_files_are_escaped(tmp_path: Path):
 
     page = bulletin.render(pipeline.run(edit(folder, "facilities", rename)))
     assert "<script" not in page
-    assert "Huye Provincial Hospital &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; Co" in page
+    assert "Huye Provincial Hospital &lt;script&gt;alert(\u201cx\u201d)&lt;/script&gt; &amp; Co" in page
 
 
 def test_the_command_writes_the_page(
@@ -169,11 +188,11 @@ def test_the_command_writes_the_page(
 
 def test_the_made_up_run_reads_right(page: str):
     words = text_of(page)
-    assert "This quarter July to September 2024, compared with April to June" in words
+    assert re.search(r"1 This quarter \d+ facilities, July to September 2024 Facilities recorded", words)
     # Q2 and Q3 have the same deliveries in the made-up exports, facility by facility.
     assert "Facilities recorded 1,716 deliveries, the same number as in April to June." in words
     assert "Facilities recorded the same number of deliveries as in April to June. The newborn death" in words
-    assert "1,716 deliveries the same number as in April to June" in words
+    assert "Deliveries 1,716 in April to June 1,716 1,716 0 (0.0%) No" in words
     assert "Deliveries held level" in words
     assert "Only March to November 2024 can be counted." in words
     assert "Every facility's January reports appear twice, and February is missing." in words
@@ -196,7 +215,7 @@ def test_more_deliveries_turn_the_words_round(tmp_path: Path):
     assert "Provincial hospitals rose most, by 65.8%." in words
     assert "Facilities recorded 17.5% more deliveries than in April to June." in words
     assert "Deliveries rose by 17.5%" in words
-    assert "+65.8% at provincial hospitals, the largest rise of any level." in words
+    assert "The largest rise was at provincial hospitals, +65.8%." in words
     assert "Almost all of that is one facility, Huye Provincial Hospital (HUY004): +300 deliveries." in words
 
 
@@ -212,7 +231,7 @@ def test_fewer_deliveries_say_fewer(tmp_path: Path):
     assert "Provincial hospitals fell most, by 65.8%." in words
     assert "Facilities recorded 17.5% fewer deliveries than in April to June." in words
     assert "Deliveries fell by 17.5%" in words
-    assert "\u221265.8% at provincial hospitals, the largest fall of any level." in words
+    assert "The largest fall was at provincial hospitals, \u221265.8%." in words
     assert "(HUY004): \u2212300 deliveries." in words
     # The sentence and the table give the same percentage, to one decimal.
     assert "All levels 1,716 1,416 \u2212300 (\u221217.5%)" in words
@@ -518,9 +537,9 @@ def test_the_sample_reads_right(sample_dir: Path):
     for line in [
         "Facilities recorded 2.4% fewer deliveries than in April to June. The newborn death and stillbirth rates "
         "show no real change.",
-        "54,544 deliveries 2.4% fewer than in April to June 50.8 newborn deaths per 1,000 live births no real "
-        "change from 50.3 in April to June 28.9 stillbirths per 1,000 births no real change from 27.5 in April to "
-        "June 117 facilities all in the sample data",
+        "Deliveries 55,911 in April to June 55,911 54,544 \u22121,367 (\u22122.4%) Yes "
+        "Newborn deaths per 1,000 live births 50.3 in April to June 50.3 50.8 +0.5 No "
+        "Stillbirths per 1,000 births 27.5 in April to June 27.5 28.9 +1.4 No",
         "Provincial and district hospitals recorded 74.3% of deliveries. The 10 busiest of the 117 facilities "
         "recorded 18.1%.",
         "Places 3 to 10 are only 103 deliveries apart, so they could swap by chance from one quarter to the next.",

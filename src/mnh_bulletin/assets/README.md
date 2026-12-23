@@ -2,19 +2,19 @@
 
 The fonts and the photo go inside every bulletin the pipeline writes, as text (base64), so the page still opens offline and fetches nothing. They are not mine, so each one keeps its credit and licence here.
 
-## `source-serif-4-latin.woff2`: the typeface of the running text
+## `archivo-latin.woff2`: the typeface of headings, tables, charts and notes
 
-- **What it is:** Source Serif 4, a variable font with every weight from 400 to 700, by Adobe. It is the serif companion of Source Sans 3, so the two share their proportions.
-- **Where it came from:** Google Fonts, the Latin part, unchanged. It is about 50 KB.
-- **Licence:** SIL Open Font License 1.1, in `OFL-source-serif.txt` beside it, on the same terms as the sans.
-- **Why this font:** the flagship reports of the World Bank and the IMF set their running text in a serif and keep a sans for charts and tables. I follow that split: the serif for sentences, the sans for headings, numbers and labels.
+- **What it is:** Archivo, a variable font by Omnibus-Type, with weights from 400 to 850 and widths from 75% to 100%.
+- **Where it came from:** Google Fonts. I cut the file down to the 221 characters that English, French names and the bulletin's figures need, and to the weights and widths above. That takes it from 640 KB to 50 KB.
+- **Licence:** SIL Open Font License 1.1, in `OFL-archivo.txt` beside it. The licence allows changing the font and embedding it in a document, and the document doesn't take on the licence.
+- **Why this font:** set a little narrow, it fits a facility's name, its level and its district on one line at a size people can read, and its figures line up in a table.
 
-## `source-sans-3-latin.woff2`: the typeface of headings, tables and charts
+## `literata-latin.woff2`: the typeface of the sentences
 
-- **What it is:** Source Sans 3, a variable font with every weight from 200 to 900, by Adobe.
-- **Where it came from:** Google Fonts, which serves it in parts by alphabet. This file is the Latin part, unchanged: 231 characters, which cover English, the minus sign and the curly quotes. It is about 29 KB.
-- **Licence:** SIL Open Font License 1.1, in `OFL.txt` beside it. The licence allows embedding the font in a document, and the document doesn't take on the licence.
-- **Why this font:** its figures stay clear at small sizes, and it looks plain and public-service. It replaced the fonts already on the reader's device, which differ from phone to phone, so the page now looks the same everywhere.
+- **What it is:** Literata, a variable font by TypeTogether, with weights from 400 to 700.
+- **Where it came from:** Google Fonts, cut down in the same way, from 930 KB to 32 KB.
+- **Licence:** SIL Open Font License 1.1, in `OFL-literata.txt` beside it, on the same terms.
+- **Why this font:** it was drawn for reading long text on phones, with sturdy strokes that also survive an office printer. The flagship reports of the World Bank and the IMF split their type the same way: a serif for sentences, a sans for charts and tables.
 
 ## `cover-karongi.jpg`: the cover photo
 
