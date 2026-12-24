@@ -4,16 +4,16 @@ What I wanted: a front page like the ones WHO and the big agencies use, a title 
 relatable photo with no data on it; a palette that says "Rwandan government agency"; high
 contrast, charts that stand out, and clear type. So:
 
-- One lead colour, a deep blue (#0B4A75), for the cover band and the headings. White on it is 9.6 to
-  1, well past the 4.5 that small text needs.
+- One lead colour, a deep blue (#0B4A75), for the cover and the headings. White on it is 9.3 to 1,
+  well past the 4.5 that small text needs.
 - One chart blue (#0A7DC1) marks this quarter in every chart, a ring marks the quarter before, and
   black marks the one thing to look at. At 4.4 to 1 the chart blue passes the 3 to 1 that marks
   need. Status (above or below the lines, counted or not) is said in words, never by colour:
   health readers already read red, amber and green as ratings.
-- The flag's three colours appear once, as a stripe under the cover band. The only other colour is a
-  highlighter's yellow, on the one heading nobody should skip: "Before you use these figures". No sun,
-  no coat of arms, no ministry name and no logo, so the page can't pass for an official publication;
-  the prototype line stays on the cover and on every printed page.
+- The cover's title is in the yellow of Rwanda's flag (#FAD201), 6.3 to 1 on the blue. It is there and
+  nowhere else. The only other colour is a highlighter's yellow, on the one heading nobody should skip:
+  "Before you use these figures". No sun, no coat of arms, no ministry name and no logo, so the page
+  can't pass for an official publication; the prototype line stays on the cover and on every printed page.
 - Two typefaces, both inside the page (see assets/README.md), so every reader sees the same type.
   Archivo, narrowed a little, sets headings, tables, charts and notes, because it fits a long
   heading or a district's name on one line at a size people can read. Literata sets the sentences: it
@@ -29,12 +29,13 @@ It looked like any dashboard, and a big number on its own is the kind that gets 
    some rows of a table is on those rows.
 4. All text is black or close to it, and on paper nothing a reader needs is smaller than 8.5 points.
 
-The same page has three layouts. On a desktop it is a web page: the cover is a wide banner, photo on
-the right, and the text runs in a 600-pixel main column with a 290-pixel side column, each side cell
-level with what it explains. Under 820 pixels it is one column, and each side note drops under what it
-belongs to. On paper it is A4: the cover fills the first page edge to edge, and the main and side
-columns are 116 and 50 mm wide. Sizes are set per medium, in pixels for screens and in points and
-millimetres for paper, so print is never a scaled-down screen.
+The same page has three layouts. On a desktop it is a web page: the cover is a wide banner, title on the
+left and photo on the right, and the text runs in a 600-pixel main column with a 290-pixel side column,
+each side cell level with what it explains. Under 820 pixels it is one column, and each side note drops
+under what it belongs to; under 560 the cover stands upright, like the paper one. On paper it is A4: the
+cover fills the first page edge to edge, and the main and side columns are 116 and 50 mm wide. Sizes are
+set per medium, in pixels for screens and in points and millimetres for paper, so print is never a
+scaled-down screen.
 
 Charts are drawn twice in bulletin.py, at the print width of their column and at a phone's, so
 their labels aren't shrunk below reading size. A chart may grow on a wider screen, but never by
@@ -47,6 +48,7 @@ which data the page was built from.
 from __future__ import annotations
 
 import base64
+import json
 from importlib.resources import files
 
 ASSETS = files("mnh_bulletin") / "assets"
@@ -60,6 +62,15 @@ def embedded(name: str) -> str:
 def photo(name: str) -> str:
     """A JPEG from the package's assets as a data: URL, so the page carries it."""
     return f"data:image/jpeg;base64,{embedded(name)}"
+
+
+def around(name: str) -> str:
+    """Everything except the shape drawn in one of the package's outlines, as an SVG path.
+
+    The path is a square far larger than the page with the shape cut out of it. The outline's points are
+    shares of the photo's width and height, so the same few hundred bytes fit the photo at any size."""
+    points = json.loads((files("mnh_bulletin") / "assets" / name).read_text(encoding="utf-8"))
+    return "M-9-9H9V9H-9ZM" + "L".join(f"{x} {y}" for x, y in points) + "Z"
 
 
 # The fonts go inside the page, so they are there offline and over a weak connection. They cost about
@@ -78,7 +89,7 @@ FONT_FACE = "".join(
 ROOT = """
 :root{--lead:#0B4A75;--focus:#0A7DC1;--ink:#000;--g6:#2B353C;--g5:#55616A;--g4:#74808A;--g3:#B4BEC6;
 --g2:#C6CED5;--g1:#EEF1F3;--grid:#DDE3E8;--tint:#E1EDF7;--paper:#fff;--marker:#FFE23D;
---flag-blue:#00A3E0;--flag-yellow:#FAD201;--flag-green:#20603D;
+--yellow:#FAD201;
 --serif:Literata,Georgia,serif;--sans:Archivo,'Arial Narrow',Arial,sans-serif;
 --main:600px;--side:290px;--gap:48px;--row:44px;--stack:14px;--rule:2px;--hair:1px;
 --t-body:17px;--t-lead:22px;--t-verdict:38px;--t-small:15px;--t-tiny:14px;--t-table:16px;--t-h2:56px;
@@ -96,25 +107,48 @@ a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 """
 
-# The cover, as a desktop banner: the title band on the left, lined up with the text column
-# below it, and the photo on the right. At 1,280 pixels the photo's box has almost the photo's
-# own shape, so little is cropped.
+# The cover is one picture and one title in two colours. The whole photo is toned into the bulletin's
+# blue, the title is yellow, and the woman stands in front of it, so the two read as one picture. The
+# photo lies underneath. The title's layer has exactly the photo's box, so her outline (in
+# assets/cover-outline.json) can cut away the parts of letters she covers. A browser too old to do
+# the cutting shows the whole title on top of the photo, which still reads.
+#
+# This is the banner that desktops and tablets get. Every size is a share of --s, the title's size, so
+# the banner shrinks as one piece. It is wide enough to stand her beside the title, so no letter is hidden.
 COVER = """
-.cover{display:grid;grid-template-columns:1fr 1fr;grid-template-areas:"band photo" "stripe stripe" "proto proto"}
-.cover .photo{grid-area:photo;height:clamp(380px,40vw,560px);background:#C9CFD3;overflow:hidden}
-.cover .photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 45%}
-.cover .band{grid-area:band;display:flex;flex-direction:column;background:var(--lead);color:#fff;
-font-family:var(--sans);padding:44px 40px 36px max(24px,calc(100% - 469px))}
-.cover h1{font-size:clamp(52px,6.4vw,88px);line-height:.94;font-weight:840;font-stretch:77%;letter-spacing:-.018em;
-margin-left:-.03em}
-.cover .when{margin-top:auto;padding-top:28px}
-.cover .qtr{font-size:27px;font-weight:750;font-stretch:88%;line-height:1.2;color:var(--flag-yellow)}
-.cover .iss{font-size:17px;line-height:1.4;font-stretch:92%;margin-top:5px}
-.cover .stripe{grid-area:stripe}
-.cover .stripe i{display:block;height:10px;background:var(--flag-blue)}
-.cover .stripe i+i{height:5px;background:var(--flag-yellow)}
-.cover .stripe i+i+i{background:var(--flag-green)}
-.cover .proto{grid-area:proto;font:400 15px/1.4 var(--sans);font-stretch:92%;padding:14px max(24px,calc(50% - 469px))}
+.cover{--s:clamp(66px,11.1vw,142px)}
+.cutter{position:absolute;width:0;height:0}
+.cover .art{position:relative;height:calc(var(--s)*4.01);overflow:hidden;background:var(--lead);color:#fff;
+font-family:var(--sans)}
+.cover .stage{position:absolute;top:0;left:max(24px,calc(50% - 469px))}
+.cover .stage>*,.cover h1{position:absolute;white-space:nowrap}
+.cover img,.cover .words{left:calc(var(--s)*3.56);top:calc(var(--s)*.07);width:calc(var(--s)*4.93);
+max-width:none;height:auto}
+.cover .words{aspect-ratio:1200/1524;clip-path:url(#around-her)}
+.cover h1{left:calc(var(--s)*-3.6);top:calc(var(--s)*.155);font-size:var(--s);line-height:.84;font-weight:850;
+font-stretch:75%;letter-spacing:-.014em;word-spacing:.05em;color:var(--yellow)}
+.cover .qtr{left:0;top:calc(var(--s)*3.014);font-size:calc(var(--s)*.373);line-height:.94;font-weight:800;
+font-stretch:78%;letter-spacing:-.008em}
+.cover .kind{left:0;top:calc(var(--s)*3.52);font-size:max(15px,calc(var(--s)*.141));line-height:1.2;font-weight:700;
+font-stretch:84%}
+.cover .proto{font:400 15px/1.4 var(--sans);font-stretch:92%;padding:14px max(24px,calc(50% - 469px))}
+"""
+
+# The upright cover, for paper and for phones. It is drawn once, on a page 210 units wide and 297 high:
+# a unit is a millimetre on A4 and a 210th of the screen's width on a phone. The quarter's narrow box
+# makes it break after "to", so the longest one, October to December, clears her arm.
+UPRIGHT = """
+@media print,screen and (max-width:560px){
+.cover{--u:calc(100vw/210)}
+.cover .art{height:calc(var(--u)*297)}
+.cover .stage{left:calc(16px - var(--u)*12)}
+.cover img,.cover .words{left:calc(var(--u)*34);top:calc(var(--u)*48);width:calc(var(--u)*198)}
+.cover h1{left:calc(var(--u)*-23);top:calc(var(--u)*-37.5);font-size:calc(var(--u)*36.4)}
+.cover .qtr{left:calc(var(--u)*12);top:calc(var(--u)*138);width:4.9em;font-size:calc(var(--u)*14.6);white-space:normal}
+.cover .kind{left:calc(var(--u)*12);top:calc(var(--u)*232);font-size:max(13px,calc(var(--u)*7.6))}
+.cover .kind span{display:block}
+}
+@media screen and (min-width:561px) and (max-width:820px){.cover .stage{left:max(16px,calc(50% - 320px))}}
 """
 
 # Each section is a grid of rows. A row is a main cell (.m) with a side cell (.sd) level with it, two
@@ -262,13 +296,6 @@ PHONE = """
 @media screen and (max-width:820px){
 :root{--t-body:16.5px;--t-lead:18.5px;--t-verdict:28px;--t-small:15px;--t-tiny:13.5px;--t-table:15px;--t-h2:42px;
 --t-h3:18px;--t-fn:15px;--t-now:23px;--row:32px;--stack:12px}
-.cover{grid-template-columns:1fr;grid-template-areas:"photo" "band" "stripe" "proto"}
-.cover .photo{height:auto;aspect-ratio:1240/947}
-.cover .band{padding:20px max(16px,calc(50% - 320px)) 20px}
-.cover h1{font-size:clamp(46px,14.6vw,72px)}
-.cover .when{padding-top:36px}
-.cover .qtr{font-size:22px}
-.cover .iss{font-size:15.5px;margin-top:3px}
 .cover .proto{font-size:14px;padding:12px max(16px,calc(50% - 320px)) 16px}
 .doc{padding:0 16px 48px}
 .sec{display:block;max-width:640px;padding-top:40px}
@@ -318,17 +345,11 @@ PRINT = """
 --t-h3:11.2pt;--t-fn:9.4pt;--t-now:16pt}
 html{background:none}
 body{line-height:1.46}
-.cover{page:cover;display:flex;flex-direction:column;width:210mm;height:297mm;break-after:page}
-.cover .photo{flex:0 0 160mm;height:auto}
-.cover .band{flex:1 1 auto;padding:10mm 18mm 9mm}
-.cover h1{font-size:72pt;max-width:none}
-.cover .when{padding-top:0}
-.cover .qtr{font-size:22pt}
-.cover .iss{font-size:12.5pt;margin-top:1mm}
-.cover .stripe{flex:none}
-.cover .stripe i{height:4mm}
-.cover .stripe i+i{height:2mm}
-.cover .proto{flex:none;font-size:9.4pt;line-height:1.35;padding:3.5mm 18mm 4.5mm}
+.cover{page:cover;--u:1mm;position:relative;width:210mm;height:297mm;break-after:page}
+.cover .stage{left:0}
+.cover .kind{top:253mm;font-size:14pt}
+.cover .kind span{display:inline}
+.cover .proto{position:absolute;left:12mm;top:261mm;width:55mm;padding:0;font-size:9.4pt;line-height:1.36;color:#fff}
 .doc{padding:0}
 .sec{max-width:none;padding-top:0}
 .sec+.sec{margin-top:9mm}
@@ -364,4 +385,4 @@ a{color:inherit;text-decoration:none}
 }
 """
 
-CSS = ROOT + COVER + LAYOUT + FIGURES + PHONE + PRINT
+CSS = ROOT + COVER + UPRIGHT + LAYOUT + FIGURES + PHONE + PRINT

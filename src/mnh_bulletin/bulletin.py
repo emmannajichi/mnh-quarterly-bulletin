@@ -26,7 +26,7 @@ goes into the page.
 The page is one HTML file with its CSS, charts (SVG), fonts and cover photo
 inside: no scripts and nothing to fetch, so it opens on a phone over a weak
 connection and prints on A4. The fonts and the photo are most of its weight:
-about 270 KB of the 350 KB page the sample data makes. Each chart comes in two
+about 260 KB of the 340 KB page the sample data makes. Each chart comes in two
 sizes, one for phones and one for wider screens and print, and carries a text
 description for screen readers. Figures and tables are numbered by section,
 and each names its source.
@@ -52,7 +52,7 @@ from . import reference as ref
 from .pipeline import FUNNEL_LEVELS, Run
 from .prepare import LEVEL_ONE
 from .sources import matches_sample
-from .style import CSS, FONT_FACE, photo
+from .style import CSS, FONT_FACE, around, photo
 
 MINUS = "\u2212"
 MONTH = (
@@ -114,16 +114,18 @@ GAPS = (
 # third of both columns, less the gaps between panels.
 MAIN_W, PHONE_W, PANEL_W = 438, 340, 206
 
-# The cover photo and its credit. The licence (CC BY-SA 3.0) requires the credit, and says to
-# mark changes: I cropped it. The <wbr> tags let the long addresses break in a narrow column.
-COVER_PHOTO = "cover-karongi.jpg"
+# The cover photo, the outline of the woman in it, and the credit. The licence (CC BY-SA 3.0) requires
+# the credit, and says to mark changes, so the credit lists mine. The <wbr> tags let the long
+# addresses break in a narrow column.
+COVER_PHOTO, COVER_OUTLINE = "cover-karongi.jpg", "cover-outline.json"
 # The photographer's title is "Woman with Baby", so the description says what the photo shows and
 # no more: I don't know that she is the mother.
 COVER_ALT = "A woman carries a baby on her back in Karongi, Western Rwanda."
 PHOTO_CREDIT = (
     '"Woman with Baby - Karongi-Kibuye - Western Rwanda" by Adam Jones, Ph.D., from Wikimedia '
     "Commons (commons.wikimedia.org/<wbr>wiki/<wbr>File:Woman_with_Baby_-_<wbr>Karongi-Kibuye_-_<wbr>"
-    "Western_Rwanda.jpg), cropped. Licence: CC BY-SA 3.0 (creativecommons.org/<wbr>licenses/<wbr>by-sa/<wbr>3.0). "
+    "Western_Rwanda.jpg), cropped, toned blue and with the street darkened. Licence: CC BY-SA 3.0 "
+    "(creativecommons.org/<wbr>licenses/<wbr>by-sa/<wbr>3.0). "
     "The people in it have no connection with these figures."
 )
 
@@ -1597,16 +1599,18 @@ class Bulletin:
     def cover(self) -> str:
         """The front page: a photo and the title, with no data on it, as agency reports open.
 
-        The photo is 1,240 by 947 pixels; the width and height let the browser hold its place
-        while the rest of the page loads."""
+        The quarter is written in months. Rwanda's budget year starts in July, so a reader who plans by it
+        could take "Q3" to mean January to March. The photo's width and height let the browser hold its
+        place while the rest of the page loads."""
         return (
             '<header class="cover" aria-labelledby="title">'
-            f'<div class="photo"><img src="{photo(COVER_PHOTO)}" width="1240" height="947" alt="{esc(COVER_ALT)}">'
-            '</div><div class="band"><h1 id="title">Maternal and newborn health</h1>'
-            f'<div class="when"><p class="qtr">{esc(self.q_span)}</p>'
-            f'<p class="iss">Quarterly bulletin<br>Issue {esc(self.q)}</p></div></div>'
-            '<div class="stripe" aria-hidden="true"><i></i><i></i><i></i></div>'
-            f'<p class="proto">{esc(self.proto_line())}</p></header>'
+            '<svg class="cutter" aria-hidden="true"><clipPath id="around-her" clipPathUnits="objectBoundingBox">'
+            f'<path clip-rule="evenodd" d="{around(COVER_OUTLINE)}"/></clipPath></svg>'
+            '<div class="art"><div class="stage">'
+            f'<img src="{photo(COVER_PHOTO)}" width="1200" height="1524" alt="{esc(COVER_ALT)}">'
+            '<div class="words"><h1 id="title">Maternal <br>and newborn <br>health</h1></div>'
+            f'<p class="qtr">{esc(self.q_span)}</p><p class="kind">Quarterly bulletin, <span>Rwanda</span></p>'
+            f'</div></div><p class="proto">{esc(self.proto_line())}</p></header>'
         )
 
     @staticmethod

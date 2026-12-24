@@ -21,8 +21,14 @@ The fonts and the photo go inside every bulletin the pipeline writes, as text (b
 - **What it is:** "Woman with Baby - Karongi-Kibuye - Western Rwanda", by Adam Jones, Ph.D.
 - **Where it came from:** Wikimedia Commons, `commons.wikimedia.org/wiki/File:Woman_with_Baby_-_Karongi-Kibuye_-_Western_Rwanda.jpg`.
 - **Licence:** Creative Commons Attribution-ShareAlike 3.0 (`creativecommons.org/licenses/by-sa/3.0/`). The credit is required, so the bulletin prints it in its colophon.
-- **What I changed:** cropped the portrait original to the cover's landscape window (the baby and the wrap; no face shows), resized it to 1,240 by 947 pixels and saved it as a lighter JPEG with no camera data. Because I changed it, this cropped version is shared under the same licence, CC BY-SA 3.0.
+- **What I changed:** toned the whole photo into the bulletin's blue, darkened and softened the street behind her, faded the edges into the page's colour, trimmed the bottom, resized it to 1,200 by 1,524 pixels and saved it as a lighter JPEG with no camera data. She and the baby are as they were, apart from the colour; no face shows. Because I changed it, this version is shared under the same licence, CC BY-SA 3.0.
 - **What it shows, and what it doesn't:** the photographer's title says a woman and a baby. I don't know that she is the mother, so the bulletin doesn't say so.
+
+## `cover-outline.json`: the outline of the woman's head and neck
+
+- **What it is:** 111 points traced round her headwrap and neck, as shares of the photo's width and height. The cover uses them to cut away the parts of the title she stands in front of.
+- **When the photo changes:** the outline has to change with it, because it fits only this photo. Cut the person out in an image editor, trace the edge, and save the points in the same form. One photo can serve a whole year of issues, since the quarter is the only thing on the cover that has to change.
+- **Licence:** it comes from the photo, so it is shared under CC BY-SA 3.0 too.
 
 ## `provinces.json`: the outlines of the five provinces
 

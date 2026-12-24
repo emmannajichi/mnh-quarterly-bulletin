@@ -79,10 +79,17 @@ def test_the_cover_comes_first(page: str):
     body = page.split("<body>", 1)[1].lstrip()
     assert body.startswith('<header class="cover"')  # before any section
     cover = body.split("</header>", 1)[0]
-    assert '<h1 id="title">Maternal and newborn health</h1>' in cover
-    assert "July to September 2024" in cover and "Issue 2024 Q3" in cover
+    assert '<h1 id="title">Maternal <br>and newborn <br>health</h1>' in cover
+    words = text_of(cover)
+    assert "July to September 2024" in words and "Quarterly bulletin, Rwanda" in words
+    # Months only: to someone who plans by Rwanda's budget year, "Q3" is January to March.
+    assert "Q3" not in words
+    # She stands in front of the title, so the title's layer is cut along her outline.
+    assert '<clipPath id="around-her"' in cover and "clip-path:url(#around-her)" in page
     # The photo travels inside the page, with its size and a description for screen readers.
-    assert re.search(r'<img src="data:image/jpeg;base64,[A-Za-z0-9+/=]+" width="1240" height="947" alt="[^"]+">', cover)
+    assert re.search(
+        r'<img src="data:image/jpeg;base64,[A-Za-z0-9+/=]+" width="1200" height="1524" alt="[^"]+">', cover
+    )
     assert "Prototype built from HMIS exports for a technical exercise." in cover  # not the sample, so it says so
     # On paper the cover is a page of its own, edge to edge.
     assert "@page cover{margin:0" in page and ".cover{page:cover" in page
@@ -94,7 +101,7 @@ def test_the_fonts_and_the_photo_credit_are_inside(page: str):
     words = text_of(page)
     # The photo's licence asks for the credit, the licence and a note of the change.
     assert 'Cover photo "Woman with Baby - Karongi-Kibuye - Western Rwanda" by Adam Jones, Ph.D.' in words
-    assert "cropped. Licence: CC BY-SA 3.0" in words
+    assert "cropped, toned blue and with the street darkened. Licence: CC BY-SA 3.0" in words
     assert "SIL Open Font License 1.1" in words
 
 
