@@ -4,8 +4,8 @@
   their hashes.
 - The checked layer holds the typed tables, every check's result, and every
   flagged row with what the bulletin does about it.
-- The bulletin layer holds the tables that the HTML bulletin and the Superset
-  dashboard both read, so the two can never disagree.
+- The bulletin layer holds the tables the HTML bulletin was made from. The
+  dashboard reads these, so it agrees with the bulletin of the last run loaded.
 
 Each run replaces every table whole, in one transaction: a quarter's tables are
 rebuilt from its files, never patched. If anything fails halfway, the database

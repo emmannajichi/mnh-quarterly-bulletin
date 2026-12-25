@@ -9,9 +9,7 @@ from mnh_bulletin import sources
 
 
 def test_read_raw_keeps_the_word_none(tmp_path: Path):
-    (tmp_path / "healthcare_workers.csv").write_text(
-        "facility_id,night_shift_coverage\r\nGAS001,None\r\n", encoding="utf-8"
-    )
+    (tmp_path / "healthcare_workers.csv").write_bytes(b"facility_id,night_shift_coverage\r\nGAS001,None\r\n")
     frame = sources.read_raw("healthcare_workers", tmp_path)
     assert frame.loc[2, "night_shift_coverage"] == "None"
 

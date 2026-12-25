@@ -1,9 +1,10 @@
 """This module does one run, start to finish: read, check, prepare, compute, write.
 
-The run stops on a missing file or a renamed column (sources.py, parse.py),
-because both would make a wrong bulletin look right. Everything else, hard
-check failures included, is reported and handled by prepare.py's rules, so
-one bad row doesn't stop a quarter's bulletin.
+The run stops, and says why, when a file is missing or can't be read, when a column has another name
+or another format, or when the months can't make a bulletin. Everything else, hard check failures
+included, is reported and handled by prepare.py's rules. So one row that breaks a rule doesn't stop a
+quarter's bulletin. One late or doubled report can, because it takes its month away from everybody
+(prepare.clean_months says why, and why that has to change).
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -18,16 +20,17 @@ import pandas as pd
 
 from . import checks, labels, prepare
 from . import metrics as m
+from . import reference as ref
 from .checks import Finding
 from .parse import Data, build
-from .sources import matches_sample, read_all
-
-# The Referral tier has two facilities in the sample, which is too few for a funnel plot.
-FUNNEL_LEVELS = ["Health Center", "District", "Provincial"]
+from .sources import matches_sample, origin, read_all
 
 
 @dataclass
 class Run:
+    """This is everything one run computed: the files it read, what the checks found, the bulletin's tables, and the
+    facts its sentences are built from."""
+
     raw_dir: Path
     hashes: dict[str, str]
     data: Data
@@ -40,28 +43,59 @@ class Run:
     started: str = ""
 
 
+class NoBulletinError(ValueError):
+    """The files were read and checked, but they can't make a bulletin. It carries the checks, so that the
+    person who has to put the files right can still see them."""
+
+    def __init__(self, why: str, findings: list[Finding], treated: pd.DataFrame, withheld: pd.DataFrame) -> None:
+        super().__init__(why)
+        self.findings, self.treated, self.withheld = findings, treated, withheld
+
+
+def stop_on_duplicates(data: Data) -> None:
+    """Stop when facilities.csv lists a facility twice, because every figure needs one level and one
+    district for each facility, and nothing in the file says which line is right."""
+    f = data.typed["facilities"]
+    twice = f[f["facility_id"].duplicated(keep=False)]
+    if len(twice):
+        fid = twice["facility_id"].iloc[0]
+        lines = " and ".join(str(i) for i in twice.index[twice["facility_id"] == fid])
+        raise ValueError(f"facilities.csv lists {fid} more than once (lines {lines}). Keep the right one.")
+
+
 def run(raw_dir: Path, months: str = labels.AS_FILED) -> Run:
     """Compute everything a bulletin needs from the five files in raw_dir.
 
     months says how to read the month labels: as filed, or in the order the rows
-    were filed when the labels have slipped (labels.py says how I can tell)."""
+    were filed when the labels have slipped (labels.py says how I can tell).
+
+    The checks run first and on everything, even when the files turn out to be unusable."""
     started = datetime.now(UTC).isoformat(timespec="seconds")
     raw, hashes = read_all(raw_dir)
     data = build(raw)
-    month_readings = labels.readings(data.typed["clinical_neonatal"])
+    clinical = data.typed["clinical_neonatal"]
+    month_readings, slipped = labels.readings(clinical), labels.slipped(clinical)
     if months == labels.IN_ORDER:
-        data.typed["clinical_neonatal"] = labels.in_order(data.typed["clinical_neonatal"])
+        data.typed["clinical_neonatal"] = labels.in_order(clinical)
     findings = checks.run_all(data, hashes, raw_dir)
     treated = prepare.treatment(findings)
-    usable = prepare.usable_clinical(data, treated)
-    quarter, previous = m.latest_complete_quarter(usable)
+    withheld = prepare.withheld_months(data)
+    try:
+        stop_on_duplicates(data)
+        usable = prepare.usable_clinical(data, treated)
+        quarter, previous = m.latest_complete_quarter(usable)
+    except ValueError as err:
+        gaps = "; ".join(f"{r['month']}: {r['why']}" for r in withheld.tail(3).to_dict("records"))
+        why = f"{err} The last months left out: {gaps}." if gaps else str(err)
+        raise NoBulletinError(why, findings, treated, withheld) from err
     named = m.facility_labels(data)
 
+    deliveries_change = m.deliveries_change(usable, quarter, previous)
     funnel_deaths = m.facility_funnel(usable, named, quarter)
     funnel_still = m.facility_funnel(usable, named, quarter, "stillbirths", "total_deliveries")
     tables = {
         "deliveries": m.deliveries(usable, quarter, previous),
-        "top_ten": m.top_ten(usable, named, quarter, previous),
+        "top_ten": m.top_ten(usable, named, quarter, previous, deliveries_change["spread"]),
         "newborn_rates": m.newborn_rates(usable, quarter),
         "newborn_rates_previous": m.newborn_rates(usable, previous),
         "causes": m.causes(usable, quarter),
@@ -72,7 +106,8 @@ def run(raw_dir: Path, months: str = labels.AS_FILED) -> Run:
         "funnel_stillbirths": funnel_still,
         "facility_change": m.facility_change(usable, named, quarter=quarter, previous=previous),
         "query_list": prepare.query_list(treated),
-        "withheld_months": prepare.withheld_months(data),
+        "held_in_clean_months": prepare.held_in_clean_months(data, treated),
+        "withheld_months": withheld,
         "month_readings": month_readings,
         "name_repairs": prepare.name_repairs(data, treated),
         "facility_months": m.facility_months(usable, named),
@@ -81,20 +116,19 @@ def run(raw_dir: Path, months: str = labels.AS_FILED) -> Run:
         "quarter": quarter,
         "previous": previous,
         "facilities": int(data.typed["facilities"]["facility_id"].nunique()),
+        "facilities with no known level": sorted(named.index[named["tier"] == ref.UNKNOWN_LEVEL]),
+        "files read": origin(hashes),
         "month labels read": months,
+        "month labels look slipped": slipped,
         "usable months": sorted(str(p) for p in usable["reporting_month"].unique()),
+        "deliveries change": deliveries_change,
+        "just below the top ten": m.just_below(usable, named, quarter),
         "deaths change": m.rate_change(usable, "newborn_deaths", "live_births", quarter, previous),
         "stillbirths change": m.rate_change(usable, "stillbirths", "total_deliveries", quarter, previous),
         "completeness": m.completeness(data),
-        "deaths dispersion": m.dispersion(funnel_deaths, FUNNEL_LEVELS),
-        "stillbirths dispersion": m.dispersion(funnel_still, FUNNEL_LEVELS),
-        "held back rows": int(
-            (
-                (treated["treatment"] == prepare.HOLD)
-                & (treated["table"] == "clinical_neonatal")
-                & treated["line"].notna()
-            ).sum()
-        ),
+        "deaths dispersion": m.dispersion(funnel_deaths, m.funnel_levels(funnel_deaths)),
+        "stillbirths dispersion": m.dispersion(funnel_still, m.funnel_levels(funnel_still)),
+        "held back rows": len(prepare.held_lines(treated)),
         "names repaired": len(tables["name_repairs"]),
     }
     return Run(raw_dir, hashes, data, findings, treated, quarter, previous, tables, facts, started)
@@ -120,9 +154,11 @@ def findings_table(findings: list[Finding]) -> pd.DataFrame:
 
 
 def manifest(r: Run) -> dict[str, Any]:
-    """Record what a reader needs to trust or reproduce this run."""
+    """Record what a reader needs to trust or repeat this run: the files by their hashes, the version of
+    this code, what the checks found, and the facts on the page."""
     same = matches_sample(r.hashes)
     return {
+        "code version": version("mnh-quarterly-bulletin"),
         "started": r.started,
         "inputs": {t: {"sha256": h, "same as the sample of 16 Dec 2026": same[t]} for t, h in r.hashes.items()},
         "checks": {
@@ -134,15 +170,28 @@ def manifest(r: Run) -> dict[str, Any]:
     }
 
 
-def write_outputs(r: Run, out_dir: Path) -> list[Path]:
-    """Write every table as CSV, plus the run's manifest, into out_dir."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "tables").mkdir(exist_ok=True)
+def write_tables(tables: dict[str, pd.DataFrame], out_dir: Path) -> list[Path]:
+    """Write each table as a CSV into out_dir/tables."""
+    (out_dir / "tables").mkdir(parents=True, exist_ok=True)
     written = []
-    for name, frame in {"checks": findings_table(r.findings), "annex": r.treated, **r.tables}.items():
+    for name, frame in tables.items():
         path = out_dir / "tables" / f"{name}.csv"
         frame.to_csv(path, index=False)
         written.append(path)
+    return written
+
+
+def write_checks(stopped: NoBulletinError, out_dir: Path) -> list[Path]:
+    """Write what the checks found when there is no bulletin, so somebody can put the files right."""
+    tables = {"checks": findings_table(stopped.findings), "annex": stopped.treated}
+    tables |= {"query_list": prepare.query_list(stopped.treated), "withheld_months": stopped.withheld}
+    return write_tables(tables, out_dir)
+
+
+def write_outputs(r: Run, out_dir: Path) -> list[Path]:
+    """Write every table as CSV, plus the run's manifest, into out_dir. Assumption: only the latest issue
+    is kept here, because each run replaces the files of the last. To keep an issue, copy the folder."""
+    written = write_tables({"checks": findings_table(r.findings), "annex": r.treated, **r.tables}, out_dir)
     path = out_dir / "run.json"
     path.write_text(json.dumps(manifest(r), indent=2, default=str), encoding="utf-8")
     written.append(path)

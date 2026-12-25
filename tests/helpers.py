@@ -8,6 +8,10 @@ sample: a check that passes there might simply be blind.
 
 from __future__ import annotations
 
+import csv
+import re
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -105,3 +109,35 @@ def clean_clinical(data: Data) -> pd.DataFrame:
     """Return the clinical rows for the clean months. A run also takes out the rows a hard check failed, but
     the tests that use this have none."""
     return clinical_with_tier(data, clean_months(data))
+
+
+def text_of(page: str) -> str:
+    """Return the page's words as a reader gets them: no CSS, no chart drawing, one space between words."""
+    page = re.sub(r"<style>.*?</style>", " ", page, flags=re.S)
+    page = re.sub(r"<svg.*?</svg>", " ", page, flags=re.S)
+    words = re.sub(r"<[^>]+>", " ", page)
+    words = words.replace("&#x27;", "'").replace("&quot;", '"').replace("&amp;", "&")
+    # The page prints curly quotation marks; the tests read more easily with straight ones.
+    words = words.translate({0x2019: "'", 0x201C: '"', 0x201D: '"'})
+    return re.sub(r"\s+", " ", words).replace(" .", ".").replace(" ,", ",").replace(" :", ":")
+
+
+def edit(folder: Path, table: str, change: Callable[[dict[str, str]], None]) -> Path:
+    """Change one of the made-up exports in place, row by row."""
+    path = folder / f"{table}.csv"
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        fields = list(reader.fieldnames or [])
+        rows = list(reader)
+    for row in rows:
+        change(row)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    return folder
+
+
+def add(row: dict[str, str], **by: int) -> None:
+    for column, k in by.items():
+        row[column] = str(int(row[column]) + k)

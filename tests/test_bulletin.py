@@ -7,9 +7,7 @@ facts": a number or a word typed into the template would stay put.
 
 from __future__ import annotations
 
-import csv
 import re
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,40 +16,9 @@ import pytest
 
 from mnh_bulletin import bulletin, labels, pipeline
 from tests import made_up
+from tests.helpers import add, edit, text_of
 
 Q3 = ("2024-07", "2024-08", "2024-09")
-
-
-def text_of(page: str) -> str:
-    """Return the page's words as a reader gets them: no CSS, no chart drawing, one space between words."""
-    page = re.sub(r"<style>.*?</style>", " ", page, flags=re.S)
-    page = re.sub(r"<svg.*?</svg>", " ", page, flags=re.S)
-    words = re.sub(r"<[^>]+>", " ", page)
-    words = words.replace("&#x27;", "'").replace("&quot;", '"').replace("&amp;", "&")
-    # The page prints curly quotation marks; the tests read more easily with straight ones.
-    words = words.translate({0x2019: "'", 0x201C: '"', 0x201D: '"'})
-    return re.sub(r"\s+", " ", words).replace(" .", ".").replace(" ,", ",").replace(" :", ":")
-
-
-def edit(folder: Path, table: str, change: Callable[[dict[str, str]], None]) -> Path:
-    """Change one of the made-up exports in place, row by row."""
-    path = folder / f"{table}.csv"
-    with path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.DictReader(handle)
-        fields = list(reader.fieldnames or [])
-        rows = list(reader)
-    for row in rows:
-        change(row)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-    return folder
-
-
-def add(row: dict[str, str], **by: int) -> None:
-    for column, k in by.items():
-        row[column] = str(int(row[column]) + k)
 
 
 @pytest.fixture(scope="module")
@@ -90,9 +57,8 @@ def test_the_cover_comes_first(page: str):
     assert re.search(
         r'<img src="data:image/jpeg;base64,[A-Za-z0-9+/=]+" width="1200" height="1524" alt="[^"]+">', cover
     )
-    assert (
-        "Prototype built from HMIS exports for a technical exercise." in cover
-    )  # It isn't the sample, and it says so.
+    # These are the made-up files, and the cover says so.
+    assert "Prototype built from made-up example data for a technical exercise." in cover
     # On paper the cover is a page of its own, edge to edge.
     assert "@page cover{margin:0" in page and ".cover{page:cover" in page
 
@@ -154,7 +120,7 @@ def test_every_section_opens_with_a_sentence(page: str):
 def test_the_printed_pages_say_what_they_are(page: str):
     """Each numbered section after the first starts a page; every page carries the prototype line."""
     assert re.findall(r'<section class="sec new-page" id="([^"]+)"', page) == ["deliveries", "outcomes", "reporting"]
-    assert '@bottom-left{content:"Prototype built from HMIS exports for a technical exercise.' in page
+    assert '@bottom-left{content:"Prototype built from made-up example data for a technical exercise.' in page
 
 
 def test_every_chart_has_words_for_screen_readers(page: str):
@@ -162,11 +128,8 @@ def test_every_chart_has_words_for_screen_readers(page: str):
     assert charts and all('role="img"' in c and "aria-labelledby" in c for c in charts)
 
 
-def test_an_em_dash_stops_the_page(run: pipeline.Run, monkeypatch: pytest.MonkeyPatch):
-    assert "\u2014" not in bulletin.render(run)
-    monkeypatch.setattr(bulletin, "GAPS", (*bulletin.GAPS, ("gap-x", "One \u2014 two", "n", "w")))
-    with pytest.raises(ValueError, match="em dash"):
-        bulletin.render(run)
+def test_the_page_uses_no_em_dashes_of_its_own(page: str):
+    assert "\u2014" not in page
 
 
 def test_names_from_the_files_are_escaped(tmp_path: Path):
@@ -210,13 +173,28 @@ def test_the_made_up_run_reads_right(page: str):
     assert "Each level has too few facilities for a chart of each facility against its level." in words
     assert "March alone stands in for the first quarter." in words
     assert "October and November stand in for the fourth quarter so far." in words
-    assert (
-        " from five HMIS exports. Not a Ministry of Health publication." in words
-    )  # It isn't the sample, and it says so.
+    assert "from the made-up example files. None of these facilities is real. Not a Ministry of Health" in words
 
 
-def test_more_deliveries_turn_the_words_round(tmp_path: Path):
+def test_more_deliveries_everywhere_turn_the_words_round(tmp_path: Path):
     folder = made_up.write(tmp_path / "more")
+
+    def more(row: dict[str, str]) -> None:
+        if row["reporting_month"] in Q3:
+            add(row, total_deliveries=30, live_births=30)
+
+    words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", more))))
+    assert "Facilities recorded 2,256 deliveries, 31.5% more than in April to June (1,716)." in words
+    assert "Deliveries rose by 31.5% from April to June. The newborn death" in words
+    assert "Deliveries rose by 31.5%" in words and "ups and downs" not in words
+    assert "2,256 +540 (+31.5%) Yes" in words
+    assert " from five HMIS exports. Not a Ministry of Health publication." in words  # The files aren't the example.
+
+
+def test_one_facility_can_move_the_total_without_a_clear_change(tmp_path: Path):
+    """One hospital of the six records 100 more deliveries a month. The page says how much deliveries rose and who
+    did it, and that one facility's jump isn't a change across the country."""
+    folder = made_up.write(tmp_path / "one")
 
     def more(row: dict[str, str]) -> None:
         if row["facility_id"] == "HUY004" and row["reporting_month"] in Q3:
@@ -224,9 +202,9 @@ def test_more_deliveries_turn_the_words_round(tmp_path: Path):
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", more))))
     assert "Facilities recorded 2,016 deliveries, 17.5% more than in April to June (1,716)." in words
-    assert "Provincial hospitals rose most, by 65.8%, but there is only one." in words
-    assert "Facilities recorded 17.5% more deliveries than in April to June." in words
-    assert "Deliveries rose by 17.5%" in words
+    assert "That is within their usual ups and downs. Provincial hospitals rose most, by 65.8%" in words
+    assert "Nothing clearly changed this quarter. Deliveries rose by 17.5%, within their usual ups and downs." in words
+    assert "Deliveries: no clear change" in words
     assert "The largest rise was at provincial hospitals, +65.8%." in words
     assert "Almost all of that is one facility, Huye Provincial Hospital (HUY004): +300 deliveries." in words
     assert "Huye district Ask Huye Provincial Hospital (HUY004) why it recorded 300 more deliveries than in" in words
@@ -236,18 +214,15 @@ def test_fewer_deliveries_say_fewer(tmp_path: Path):
     folder = made_up.write(tmp_path / "fewer")
 
     def fewer(row: dict[str, str]) -> None:
-        if row["facility_id"] == "HUY004" and row["reporting_month"] in Q3:
-            add(row, total_deliveries=-100, live_births=-100)
+        if row["reporting_month"] in Q3:
+            add(row, total_deliveries=-30, live_births=-30)
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", fewer))))
-    assert "Facilities recorded 1,416 deliveries, 17.5% fewer than in April to June (1,716)." in words
-    assert "Provincial hospitals fell most, by 65.8%, but there is only one." in words
-    assert "Facilities recorded 17.5% fewer deliveries than in April to June." in words
-    assert "Deliveries fell by 17.5%" in words
-    assert "The largest fall was at provincial hospitals, \u221265.8%." in words
-    assert "(HUY004): \u2212300 deliveries." in words
+    assert "Facilities recorded 1,176 deliveries, 31.5% fewer than in April to June (1,716)." in words
+    assert "Deliveries fell by 31.5% from April to June. The newborn death" in words
+    assert "Deliveries fell by 31.5%" in words
     # The sentence and the table give the same percentage, to one decimal.
-    assert "All levels 1,716 1,416 \u2212300 (\u221217.5%)" in words
+    assert "All levels 1,716 1,176 \u2212540 (\u221231.5%)" in words
 
 
 def test_a_real_change_in_deaths_is_called_one(tmp_path: Path):
@@ -272,8 +247,9 @@ def test_a_row_held_back_inside_the_quarters_is_named(tmp_path: Path):
             add(row, live_births=50)  # Now there are more live births than deliveries, a hard failure.
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", broken))))
-    assert "1 facility-month in April to June and July to September 2024 is held back under query" in words
-    assert "the totals for 1 facility are partial." in words
+    assert "1 report in April to June and July to September 2024 is held back under query" in words
+    assert "the totals for 1 facility are too low." in words
+    assert "Check the report held back in these two quarters. query_list.csv names them." in words
 
 
 # These tests check the findings on small tables made for the purpose.
@@ -549,6 +525,7 @@ def test_the_sample_read_in_filing_order_says_so(sample_dir: Path):
     assert "HMIS unit" not in words.split("What to follow up")[1].split("Where the deliveries were")[0]
 
 
+@pytest.mark.sample
 def test_the_sample_reads_right(sample_dir: Path):
     page = bulletin.render(pipeline.run(sample_dir))
     words = text_of(page)
@@ -558,17 +535,19 @@ def test_the_sample_reads_right(sample_dir: Path):
     assert all(s.endswith("(sample data).") for s in re.findall(r'<p class="src">([^<]+)</p>', page))
     assert "Prototype built from sample data for a technical exercise." in page
     for line in [
-        "Facilities recorded 2.4% fewer deliveries than in April to June. The newborn death and stillbirth rates "
-        "show no clear change.",
-        "Deliveries 55,911 in April to June 55,911 54,544 \u22121,367 (\u22122.4%) Yes "
+        "Nothing clearly changed this quarter. Deliveries fell by 2.4%, within their usual ups and downs.",
+        "Deliveries: no clear change Facilities recorded 54,544 deliveries",
+        "Deliveries 55,911 in April to June 55,911 54,544 \u22121,367 (\u22122.4%) No "
         "Newborn deaths per 1,000 live births 50.3 in April to June 50.3 50.8 +0.5 No "
         "Stillbirths per 1,000 births 27.5 in April to June 27.5 28.9 +1.4 No",
         "Provincial and district hospitals recorded 74.3% of deliveries. The 10 busiest of the 117 facilities "
         "recorded 18.1%.",
-        "Places 3 to 10 are only 103 deliveries apart, so they could swap by chance from one quarter to the next.",
+        "Places 3 to 10 are only 103 deliveries apart, so they could swap by chance from one quarter to the next. So "
+        "could Nyamasheke Health Center 1 (NYA107), just below this list with 856.",
         "Facilities recorded 2,691 newborn deaths and 1,579 stillbirths this quarter. Over the 8 months counted, "
         "the newborn death rate ran from 49.1 to 51.8 per 1,000 live births.",
-        "Facilities recorded 54,544 deliveries, 2.4% fewer than in April to June (55,911).",
+        "Facilities recorded 54,544 deliveries, 2.4% fewer than in April to June (55,911). That is within their usual "
+        "ups and downs.",
         "Referral hospitals fell most, by 16.4%, but there are only two.",
         "The largest fall was at referral hospitals, \u221216.4%. Almost all of that is one facility, Kicukiro Health "
         "Center 2, filed as a referral hospital (KIC012): \u2212527 deliveries.",

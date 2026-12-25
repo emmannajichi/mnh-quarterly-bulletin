@@ -28,12 +28,37 @@ def test_thirty_day_steps_give_two_januaries_and_no_february():
     assert [str(m) for m in labels.stepped_months(pd.Period("2024-01", freq="M"), 12)] == SLIPPED
 
 
-def test_the_slip_is_seen_only_when_every_facility_follows_it():
+TEN = tuple(f"GAS{n:03d}" for n in range(1, 11))
+
+
+def test_the_slip_is_seen_when_nearly_every_facility_follows_it():
     assert labels.slipped(clinical(SLIPPED)[0])
     assert not labels.slipped(clinical(CALENDAR)[0])
+    # One facility in ten lost its October report. The warning has to survive that.
+    rows, _ = clinical(SLIPPED, TEN)
+    one_lost = rows.drop(rows.index[10])
+    assert labels.slipped(one_lost) and len(labels.followers(one_lost)) == 9
+    # With two in ten off the pattern, the export probably isn't the cause.
+    two_lost = one_lost.drop(rows.index[22])
+    assert not labels.slipped(two_lost)
+
+
+def test_a_file_sorted_newest_first_reads_the_same():
     rows, _ = clinical(SLIPPED)
-    rows.loc[rows.index[-1], "reporting_month"] = pd.Period("2024-12", freq="M")
-    assert not labels.slipped(rows)
+    newest_first = rows.iloc[::-1]
+    assert labels.slipped(newest_first)
+    read = labels.in_order(newest_first)
+    assert (
+        read["reporting_month"].astype(str).to_dict() == labels.in_order(rows)["reporting_month"].astype(str).to_dict()
+    )
+
+
+def test_rows_in_no_order_get_the_warning_and_no_comparison():
+    rows, _ = clinical(SLIPPED)
+    shuffled = rows.iloc[[5, 0, 1, 2, 3, 4, *range(6, 24)]]
+    assert labels.slipped(shuffled) and labels.readings(shuffled).empty
+    with pytest.raises(ValueError, match="30-day steps: GAS001"):
+        labels.in_order(shuffled)
 
 
 def test_a_few_months_that_agree_with_the_calendar_are_not_a_slip():

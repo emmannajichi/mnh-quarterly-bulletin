@@ -1,18 +1,20 @@
-"""This module computes the bulletin's metrics. Each metric has one function, which gives its definition and its
-caveat.
+"""This module computes the bulletin's metrics. Each metric has one function, which gives its
+definition and its caveat.
 
-I compute every metric on the rows prepare.py lets through: the clean months
-(every facility has exactly one row; April to November 2024 in the sample),
-minus any row a hard check failed. So the doubled January and March rows can't
-leak in. The bulletin's quarter is the latest complete one, compared with the
-quarter before (in the sample, July to September 2024 against April to June:
-the only two quarters with all three months, each once). A partial quarter
-only ever appears as monthly rates, never as totals, because a
-total over fewer months looks like a fall that never happened.
+I compute every metric on the rows prepare.py lets through: the clean months (every facility
+has exactly one row; April to November 2024 in the sample), minus any row a hard check held back.
+So the doubled January and March rows can't leak in.
 
-Why intervals: a facility records a handful of newborn deaths a month, so a
-rate moves a lot by chance. Every rate here carries a 95% interval, and the
-top-10 table marks places that chance alone could swap.
+The bulletin's quarter is the latest complete one, compared with the quarter before (in the
+sample, July to September 2024 against April to June: the only two quarters with all three
+months, each once). A quarter with a month missing appears only as monthly rates, because a total
+over fewer months looks like a fall that never happened. The one exception is
+output/tables/month_readings.csv, which gives every quarter's total and names the months in it.
+
+Why intervals: a facility records a handful of newborn deaths a month, so a rate moves a lot by
+chance. The death and stillbirth rates carry a 95% interval, and so do their changes. The change
+in deliveries is judged against how much facilities usually move, and the top-10 table marks
+places that chance alone could swap.
 """
 
 from __future__ import annotations
@@ -26,12 +28,19 @@ import pandas as pd
 
 from . import reference as ref
 from .parse import Data
-from .prepare import ordered_levels
+from .prepare import levels_of, ordered_levels
 
 # These are the standard normal values for two-sided limits of 95% and 99.8%. The funnel charts use the first as
 # their alert line and the second as their action line.
 Z95 = 1.959964
 Z998 = 3.090232
+
+# Assumption: a funnel needs at least three facilities to show anything. The sample's two referral hospitals get none.
+MIN_FUNNEL = 3
+
+# The bulletin counts the facilities that score below this. Assumption: 70% is my own line, because nobody
+# supplied a target.
+LOW_SCORE = 70
 
 CAUSES = {
     "death_birth_asphyxia": "Birth asphyxia",
@@ -50,9 +59,9 @@ def byar_interval(count: int, z: float = Z95) -> tuple[float, float]:
     deaths and stillbirths in a quarter vary by chance the way Poisson counts do. I use Byar rather
     than the exact (chi-squared) interval so the code needs no statistics library. From 5 events up
     it lands within 1% of the exact interval (tests/test_metrics.py tries every count to 400), and
-    the counts in the bulletin run in the hundreds. Below 5 it drifts, and for a single event the
-    lower limit is about half of what it should be, so I'd change the method before printing a rate
-    for one small facility.
+    the counts in the bulletin run in the hundreds. Below 5 its lower limit comes out too low: for a
+    single event, about half of what it should be. The interval is then wider than it needs to be,
+    which is the safe way to be wrong for the small slices the dashboard can show.
     """
     if count < 0:
         raise ValueError("a count can't be negative")
@@ -84,15 +93,15 @@ def rate(events: int, base: int, per: int = 1000) -> Rate:
     return Rate(int(events), int(base), per, per * events / base, per * lo / base, per * hi / base)
 
 
-def within_chance(a: float, b: float, z: float = Z95) -> bool:
-    """Say whether two Poisson counts differ by less than chance alone would allow.
+def within_chance(a: float, b: float, spread: float, z: float = Z95) -> bool:
+    """Say whether two counts of deliveries differ by less than chance alone would allow.
 
-    The difference of two Poisson counts has variance a + b, so I call two
-    counts a near-tie when |a - b| < z * sqrt(a + b). For quarterly deliveries
-    around 1,500 that's about 107: two facilities that close can swap places
-    by chance from one quarter to the next.
+    If births arrived purely by chance, two counts would differ by up to about z * sqrt(a + b).
+    Facilities move more than that from one quarter to the next, so I widen the limit by the
+    spread they show in the same file (delivery_spread). In the sample the spread is about 6,
+    so two facilities around 900 deliveries can be 200 apart and still swap places by chance.
     """
-    return abs(a - b) < z * math.sqrt(a + b)
+    return abs(a - b) < z * math.sqrt(spread * (a + b))
 
 
 # These functions choose the quarter that the bulletin reports.
@@ -133,7 +142,7 @@ def facility_labels(data: Data) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "name": f["facility_name"].astype(str),
-            "tier": f["tier_level"].astype(str),
+            "tier": levels_of(data),
             "district": f["district"].astype(str),
             "province": f["province"].astype(str),
         }
@@ -143,14 +152,57 @@ def facility_labels(data: Data) -> pd.DataFrame:
 # Each function from here on computes one of the bulletin's figures from the usable rows.
 
 
+def by_facility(c: pd.DataFrame, quarter: str, previous: str, column: str = "total_deliveries") -> pd.DataFrame:
+    """Add up one column for each facility, in the quarter and the one before."""
+    two = c[c["quarter"].isin([previous, quarter])]
+    sums = two.pivot_table(index="facility_id", columns="quarter", values=column, aggfunc="sum")
+    return sums.reindex(columns=[previous, quarter])
+
+
+def delivery_spread(c: pd.DataFrame, quarter: str, previous: str) -> float:
+    """Measure how much more facilities' deliveries move between the two quarters than pure chance.
+
+    If births arrived purely by chance, a facility's change would have a variance equal to its two
+    counts added together. So I divide each change, squared, by that sum, and take the mean: 1 is
+    pure chance. In the sample it is about 6. My first version assumed 1, and it called a fall of
+    1,367 deliveries clear when the facilities' own ups and downs could produce one of 1,596.
+
+    I never let it fall below 1. Assumption: how far facilities moved between these two quarters is
+    how far they usually move. Two years of data would show it better, and would show the seasons."""
+    both = by_facility(c, quarter, previous).dropna()
+    both = both[both.sum(axis=1) > 0]
+    if both.empty:
+        return 1.0
+    return max(1.0, float(((both[quarter] - both[previous]) ** 2 / both.sum(axis=1)).mean()))
+
+
+def deliveries_change(c: pd.DataFrame, quarter: str, previous: str) -> dict:
+    """Compare all deliveries in the two quarters, and say whether the change is within chance."""
+    now, before = (int(c.loc[c["quarter"] == q, "total_deliveries"].sum()) for q in (quarter, previous))
+    spread = delivery_spread(c, quarter, previous)
+    return {
+        "previous": before,
+        "current": now,
+        "change": now - before,
+        "spread": round(spread, 2),
+        "limit": round(Z95 * math.sqrt(spread * (now + before))),
+        "within chance": now == before or within_chance(now, before, spread),
+    }
+
+
 def deliveries(c: pd.DataFrame, quarter: str, previous: str) -> pd.DataFrame:
-    """Count deliveries by tier and in total, for the quarter and the one before."""
+    """Count deliveries by tier and in total, for the quarter and the one before.
+
+    Assumption: births have no strong season in one year's data. The next bulletin with a second
+    year behind it should also show the same quarter a year before."""
     two = c[c["quarter"].isin([previous, quarter])]
     by_tier = two.pivot_table(
         index="tier_level", columns="quarter", values="total_deliveries", aggfunc="sum", observed=True
-    ).reindex(ref.TIER_ORDER)
-    # A slice with no facilities of some tier (one province, say) just leaves it out.
-    by_tier = by_tier.dropna(how="all")
+    )
+    # I list only the levels that have facilities. One with no readable level gets a line of its own at the end,
+    # so the lines always add up to the total.
+    present = [t for t in (*ref.TIER_ORDER, ref.UNKNOWN_LEVEL) if t in by_tier.index]
+    by_tier = by_tier.reindex(present).fillna(0)
     by_tier.loc["All tiers"] = by_tier.sum()
     out = by_tier[[previous, quarter]].astype(int)
     out["change"] = out[quarter] - out[previous]
@@ -158,19 +210,23 @@ def deliveries(c: pd.DataFrame, quarter: str, previous: str) -> pd.DataFrame:
     return out.reset_index(names="tier")
 
 
-def top_ten(c: pd.DataFrame, labels: pd.DataFrame, quarter: str, previous: str, n: int = 10) -> pd.DataFrame:
-    """Rank the top facilities by deliveries in the quarter, with last quarter's rank beside each,
-    and a flag where the next place down is within chance.
+def top_ten(
+    c: pd.DataFrame, labels: pd.DataFrame, quarter: str, previous: str, spread: float, n: int = 10
+) -> pd.DataFrame:
+    """Rank the top facilities by deliveries in the quarter, with last quarter's rank beside each.
 
-    Assumption: deliveries are a fair stand-in for the bulletin's "patient
-    volume". No file holds outpatient visits or admissions, and deliveries are
-    the core service of the care this bulletin covers."""
-    sums = c[c["quarter"].isin([previous, quarter])].pivot_table(
-        index="facility_id", columns="quarter", values="total_deliveries", aggfunc="sum"
-    )
-    sums = sums.reindex(columns=[previous, quarter])
+    Places too close to call are marked. I go down the list and keep adding the next place to a
+    group while it is within chance of the group's first, so the first and last of a group really
+    are close, and not only each neighbour. The last place is compared with the one just below the
+    list too, because it is luck which of those two made it in (just_below).
+
+    Assumption: deliveries are a fair stand-in for the bulletin's "patient volume". No file holds
+    outpatient visits or admissions, and deliveries are the core service of the care this bulletin
+    covers."""
+    sums = by_facility(c, quarter, previous)
     ranks = sums.rank(ascending=False, method="min")
-    top = sums[quarter].dropna().sort_values(ascending=False).head(n)
+    ordered = sums[quarter].dropna().sort_values(ascending=False)
+    top = ordered.head(n)
     ids = top.index
     out = pd.DataFrame(
         {
@@ -186,8 +242,13 @@ def top_ten(c: pd.DataFrame, labels: pd.DataFrame, quarter: str, previous: str, 
         },
         index=ids,
     )
-    below = top.shift(-1)
-    out["near-tie with next"] = [bool(pd.notna(b) and within_chance(a, b)) for a, b in zip(top, below, strict=True)]
+    counts = [float(v) for v in ordered.head(n + 1)]
+    ties, first = [], 0
+    for i in range(len(top)):
+        tied = i + 1 < len(counts) and within_chance(counts[first], counts[i + 1], spread)
+        ties.append(tied)
+        first = first if tied else i + 1
+    out["near-tie with next"] = ties
     return out.reset_index(names="facility_id")[
         [
             "rank",
@@ -203,6 +264,19 @@ def top_ten(c: pd.DataFrame, labels: pd.DataFrame, quarter: str, previous: str, 
     ]
 
 
+def just_below(c: pd.DataFrame, labels: pd.DataFrame, quarter: str, n: int = 10) -> dict | None:
+    """Name the facility just below the top ten, or return None when there isn't one."""
+    ordered = c[c["quarter"] == quarter].groupby("facility_id")["total_deliveries"].sum().sort_values(ascending=False)
+    if len(ordered) <= n:
+        return None
+    fid = str(ordered.index[n])
+    return {
+        "facility_id": fid,
+        **{k: str(labels.loc[fid, k]) for k in ("name", "tier")},
+        "deliveries": int(ordered.iloc[n]),
+    }
+
+
 def newborn_rates(c: pd.DataFrame, quarter: str) -> pd.DataFrame:
     """Compute newborn deaths per 1,000 live births and stillbirths per 1,000 births, by tier, with
     intervals.
@@ -211,10 +285,15 @@ def newborn_rates(c: pd.DataFrame, quarter: str) -> pd.DataFrame:
     mortality rate a household survey measures, so they never sit beside the
     survey's figure. Tiers differ by case mix (referral hospitals take the
     newborns who need the most care), so a tier is compared with itself over time, and a
-    facility with its own tier."""
+    facility with its own tier. Assumption: a quarter's newborn deaths belong to that quarter's
+    births in the same facility. The files can't show a newborn who was moved, or who was born in
+    one quarter and died in the next."""
     q = c[c["quarter"] == quarter]
     rows = []
     for tier, g in list(q.groupby("tier_level", observed=True)) + [("All tiers", q)]:
+        if g["live_births"].sum() == 0:
+            # Without births there is no rate to give, so the level is left out of this table.
+            continue
         d = rate(g["newborn_deaths"].sum(), g["live_births"].sum())
         s = rate(g["stillbirths"].sum(), g["total_deliveries"].sum())
         rows.append(
@@ -281,11 +360,15 @@ def causes(c: pd.DataFrame, quarter: str) -> pd.DataFrame:
 def at_risk(c: pd.DataFrame, quarter: str) -> pd.DataFrame:
     """Compute low birth weight, early birth and low Apgar score per 100 live births, by tier. These are
     newborn complications, never to be called maternal complications: no file holds maternal
-    complications or maternal deaths."""
+    complications or maternal deaths. I give no interval for these, because the page compares
+    nothing with them. Assumption: the babies counted as born early were born alive, which the
+    file doesn't say."""
     q = c[c["quarter"] == quarter].assign(preterm=lambda d: d["preterm_births_28_32w"] + d["preterm_births_32_37w"])
     rows = []
     for tier, g in list(q.groupby("tier_level", observed=True)) + [("All tiers", q)]:
         live = g["live_births"].sum()
+        if live == 0:
+            continue
         rows.append(
             {
                 "tier": tier,
@@ -301,8 +384,11 @@ def completeness(data: Data) -> dict:
     """Measure reporting completeness in two ways: (a) the HMIS score as supplied, though nothing
     says which reports or which period it covers; (b) months received of months expected in the
     clinical file. In the sample, (b) is the same for every facility (10 months each), while (a)
-    runs from 50% to 99%."""
-    g = data.typed["governance"]["hmis_reporting_completeness"]
+    runs from 50% to 99%. A facility with a blank score is left out of (a), and out of the number
+    of facilities it is given for."""
+    g = data.typed["governance"]["hmis_reporting_completeness"].dropna()
+    if g.empty:
+        raise ValueError("governance.csv has no completeness score that can be read, and the bulletin shows them.")
     c = data.typed["clinical_neonatal"]
     months = pd.period_range(c["reporting_month"].min(), c["reporting_month"].max(), freq="M")
     received = c.groupby("facility_id")["reporting_month"].nunique()
@@ -310,7 +396,7 @@ def completeness(data: Data) -> dict:
         "supplied median %": float(g.median()),
         "supplied lowest %": float(g.min()),
         "supplied highest %": float(g.max()),
-        "facilities under 70%": int((g < 70).sum()),
+        "facilities with a low score": int((g < LOW_SCORE).sum()),
         "facilities": int(g.size),
         "months expected": len(months),
         "months received (every facility)": sorted(received.unique().tolist()),
@@ -342,9 +428,9 @@ def funnel_limits(p0: float, n: Any, z: float) -> tuple[np.ndarray, np.ndarray]:
     """Return the lower and upper limits around a proportion p0 for a facility with base n.
 
     I use the normal approximation to the binomial, p0 +/- z * sqrt(p0 (1 - p0) / n). It holds
-    when n * p0 is above about 5. In Q3 the smallest n * p0 is about 10 for newborn deaths (a
-    health centre with 166 live births, at its level's 6.3%) and about 5 for stillbirths (a health
-    centre with 172 deliveries, at 3.2%), so the stillbirth limits are the rougher of the two."""
+    when a facility would expect about 5 events or more, which is n * p0. The sample's smallest
+    facility expects about 10 newborn deaths and about 5 stillbirths, so its stillbirth limits are
+    the rougher of the two (tests/test_sample.py checks both)."""
     se = np.sqrt(p0 * (1 - p0) / np.asarray(n, dtype=float))
     return np.clip(p0 - z * se, 0, None), p0 + z * se
 
@@ -360,7 +446,8 @@ def facility_funnel(
     """Compare each facility's newborn death rate for the quarter with its own level's pooled rate,
     and say where it falls. I compare like with like, since the levels see different newborns.
     Inside the alert lines (95%) is what chance alone produces; past the action line (99.8%) chance
-    is very unlikely, and the first thing to check is the data, then the care."""
+    is very unlikely, and the first thing to check is the data, then the care. A facility with no
+    births has no rate, so it is on neither side of a line."""
     q = c[c["quarter"] == quarter]
     sums = q.groupby("facility_id")[[events, base]].sum().astype(int)
     out = sums.join(labels[["name", "tier", "district"]])
@@ -372,11 +459,23 @@ def facility_funnel(
     out["level rate"] = (per * p0).round(1)
     out["z"] = z.round(2)
     out["position"] = np.select(
-        [z > Z998, z > Z95, z < -Z998, z < -Z95],
-        ["above the action line", "above the alert line", "below the action line", "below the alert line"],
+        [out[base] == 0, z > Z998, z > Z95, z < -Z998, z < -Z95],
+        [
+            "no births to compare",
+            "above the action line",
+            "above the alert line",
+            "below the action line",
+            "below the alert line",
+        ],
         default="inside the lines",
     )
     return out.reset_index()
+
+
+def funnel_levels(funnel: pd.DataFrame) -> list[str]:
+    """List the levels with enough facilities for a funnel, lowest level first."""
+    sizes = funnel[funnel["position"] != "no births to compare"].groupby("tier").size()
+    return [t for t in ref.TIER_ORDER if int(sizes.get(t, 0)) >= MIN_FUNNEL]
 
 
 def dispersion(funnel: pd.DataFrame, levels: list[str] | None = None) -> dict:
@@ -384,11 +483,13 @@ def dispersion(funnel: pd.DataFrame, levels: list[str] | None = None) -> dict:
 
     I use Spiegelhalter's dispersion ratio: the mean of the facilities' squared z-scores. Near 1,
     chance explains the spread. Real routine data usually sits above 1, because facilities also
-    differ for real reasons, and then the funnel's lines must be widened before anyone is flagged.
-    Well below 1, facilities differ less than chance allows, which recorded counts rarely do. In
-    this sample it's one more sign that the files were made for this exercise, not exported
-    from real records. Outside the alert lines, chance alone puts about 1 facility in 20."""
+    differ for real reasons. Then the funnel's lines have to be widened before anyone is flagged,
+    and this prototype doesn't do that yet: on real data, don't act on the facilities outside the
+    lines when this ratio is above 1. Well below 1, facilities differ less than chance allows, which
+    recorded counts rarely do. In this sample it's one more sign that the files were made for this
+    exercise. Outside the alert lines, chance alone puts about 1 facility in 20."""
     f = funnel if levels is None else funnel[funnel["tier"].isin(levels)]
+    f = f[f["position"] != "no births to compare"]
     z = f["z"].astype(float)
     return {
         "facilities": len(f),
@@ -407,10 +508,7 @@ def facility_change(
 ) -> pd.DataFrame:
     """Compute each facility's change between the two quarters, largest fall first. It tells the
     bulletin whether a level's change is broad or comes from one facility."""
-    sums = c[c["quarter"].isin([previous, quarter])].pivot_table(
-        index="facility_id", columns="quarter", values=column, aggfunc="sum"
-    )
-    sums = sums.reindex(columns=[previous, quarter])
+    sums = by_facility(c, quarter, previous, column)
     # A facility missing from one quarter has no change to show: it sorts last, with blanks.
     out = pd.DataFrame({"previous": sums[previous].astype("Int64"), "current": sums[quarter].astype("Int64")})
     out["change"] = out["current"] - out["previous"]

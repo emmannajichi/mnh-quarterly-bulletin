@@ -1,10 +1,11 @@
 """This module decides what the bulletin does with records that fail a check.
 
 checks.py finds problems and fixes nothing. This module decides by severity, and says what it
-decided for every row, so the bulletin's annex can list each record it treats differently:
+decided for every row, and the whole list goes to output/tables/annex.csv. What has to be asked goes to query_list.csv:
 
 1. I hold back a clinical row that breaks a hard rule. It stays out of every
-   number, under query with the HMIS team. That covers the doubled January and
+   number, under query with the HMIS team. The one exception is the comparison of
+   the two ways to read the month labels (labels.py), which needs every row. That covers the doubled January and
    March rows and the missing February. The file can't say which of two rows is
    right, so any repair would be a guess shown as data.
 2. I repair names and places by a stated rule. Each facility is shown with its
@@ -13,7 +14,7 @@ decided for every row, so the bulletin's annex can list each record it treats di
    facilities by district and never by GPS point. In the sample, 57 points of
    117 are outside Rwanda and 46 more are in the wrong province, so a map would
    look finished and mislead.
-3. I flag a row that breaks a soft rule. It stays in the numbers, and the annex
+3. I flag a row that breaks a soft rule. It stays in the numbers, and annex.csv
    lists it.
 
 Nothing here edits the input. The clinical rows the metrics use are the clean
@@ -29,6 +30,7 @@ from .checks import Finding
 from .parse import Data
 
 HOLD = "held back, under query with the HMIS team"
+QUERY = "under query with the HMIS team; left blank where unreadable"
 REPAIR_NAME = "shown with its level beside its name"
 REPAIR_PLACE = "placed by its district; its GPS point isn't used"
 FLAG = "kept in the figures, listed here"
@@ -38,21 +40,44 @@ LEVEL_ONE = {
     "District": "District hospital",
     "Provincial": "Provincial hospital",
     "Referral": "Referral hospital",
+    ref.UNKNOWN_LEVEL: ref.UNKNOWN_LEVEL,
 }
 
 # The failing rows of these checks get a repair instead of what their severity would bring.
 REPAIRED = {"C12": REPAIR_PLACE, "C13": REPAIR_PLACE, "C14": REPAIR_PLACE, "C15": REPAIR_NAME}
 
+# This is the longest list of facility IDs I print in a sentence.
+FEW = 3
+
 TREATMENT_COLUMNS = ["check", "severity", "table", "line", "facility_id", "reporting_month", "detail", "treatment"]
 
 
+def levels_of(data: Data) -> pd.Series:
+    """Return each facility's level, by facility ID. A level that can't be read becomes "Level not known"."""
+    level = data.typed["facilities"].set_index("facility_id")["tier_level"]
+    return level.astype(object).where(level.notna(), ref.UNKNOWN_LEVEL).astype(str)
+
+
 def clean_months(data: Data) -> list[pd.Period]:
-    """List the months in which every facility has exactly one row."""
+    """List the months in which every listed facility has exactly one row.
+
+    This rule decides whether there is a bulletin at all, because a quarter needs three such months.
+    I chose it because in the sample the trouble hits every facility at once, and a month with some
+    facilities missing would show a fall in deliveries that never happened. Assumption: every
+    facility in facilities.csv should report every month.
+
+    It is the first thing I'd change on real data. One late or doubled report takes its month away
+    from the whole country, and then the bulletin is late or repeats an older quarter. The Ministry
+    would have to say what share of the reports makes a month usable."""
     c = data.typed["clinical_neonatal"]
-    rows = c.groupby("reporting_month", observed=True)["facility_id"].agg(["size", "nunique"])
-    n = data.typed["facilities"]["facility_id"].nunique()
-    clean = rows[(rows["size"] == n) & (rows["nunique"] == n)]
-    return sorted(pd.Period(m, freq="M") for m in clean.index)
+    listed = set(data.typed["facilities"]["facility_id"])
+    clean = []
+    for month, ids in c.groupby("reporting_month", observed=True)["facility_id"]:
+        # I compare the IDs themselves. A count alone would pass a month where a blank ID stands in for a
+        # facility that didn't report.
+        if len(ids) == len(listed) and set(ids) == listed:
+            clean.append(pd.Period(str(month), freq="M"))
+    return sorted(clean)
 
 
 def clinical_with_tier(data: Data, months: list[pd.Period] | None = None) -> pd.DataFrame:
@@ -60,34 +85,45 @@ def clinical_with_tier(data: Data, months: list[pd.Period] | None = None) -> pd.
     c = data.typed["clinical_neonatal"]
     if months is not None:
         c = c[c["reporting_month"].isin(months)]
-    tiers = data.typed["facilities"].set_index("facility_id")["tier_level"].astype(str)
-    out = c.assign(tier_level=c["facility_id"].map(tiers))
+    out = c.assign(tier_level=c["facility_id"].map(levels_of(data)))
     out["newborn_deaths"] = out["neonatal_deaths_0_7d"] + out["neonatal_deaths_8_28d"]
     out["quarter"] = out["reporting_month"].map(lambda p: f"{p.year} Q{p.quarter}")
     return out
 
 
+def held_lines(treated: pd.DataFrame) -> set[int]:
+    """Return the clinical file's line numbers that a hard check keeps out of the figures."""
+    held = treated[(treated["table"] == "clinical_neonatal") & (treated["treatment"] == HOLD)]
+    return set(held["line"].dropna().astype(int))
+
+
 def treatment(findings: list[Finding]) -> pd.DataFrame:
-    """List every failing row of every check, with what the bulletin does about it."""
+    """List every failing row of every check, with what the bulletin does about it.
+
+    One row can fail several checks. When a hard one holds it back, every line about that row says
+    so, because it can't be out of the figures and in them at once."""
     parts = []
     for f in findings:
         if f.passed or f.rows.empty:
             continue
         rows = f.rows.copy()
-        default = HOLD if f.severity == "hard" else FLAG
         rows.insert(0, "check", f.id)
         rows.insert(1, "severity", f.severity)
-        rows["treatment"] = REPAIRED.get(f.id, default)
+        hard = rows["table"].map(lambda t: HOLD if t == "clinical_neonatal" else QUERY)
+        rows["treatment"] = REPAIRED.get(f.id, hard if f.severity == "hard" else FLAG)
         parts.append(rows)
     if not parts:
         return pd.DataFrame(columns=TREATMENT_COLUMNS)
-    return pd.concat(parts, ignore_index=True)[TREATMENT_COLUMNS]
+    out = pd.concat(parts, ignore_index=True)[TREATMENT_COLUMNS]
+    same_row = (out["table"] == "clinical_neonatal") & out["line"].isin(held_lines(out))
+    out.loc[same_row, "treatment"] = HOLD
+    return out
 
 
 def query_list(treated: pd.DataFrame) -> pd.DataFrame:
-    """List the clinical facility-months held back, one row each. This is the list to send the HMIS
-    team, and the first thing to go through with them."""
-    held = treated[(treated["table"] == "clinical_neonatal") & (treated["treatment"] == HOLD)]
+    """List the clinical facility-months held back, one row each, with the hard checks that held them. This
+    is the list to send the HMIS team, and the first thing to go through with them."""
+    held = treated[(treated["table"] == "clinical_neonatal") & (treated["severity"] == "hard")]
     if held.empty:
         return pd.DataFrame(columns=["facility_id", "reporting_month", "checks", "lines", "problems"])
     lines = held["line"].map(lambda v: "" if pd.isna(v) else str(int(v)))
@@ -100,17 +136,29 @@ def query_list(treated: pd.DataFrame) -> pd.DataFrame:
 
 
 def usable_clinical(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
-    """Return the clinical rows the metrics may use: the clean months, minus the rows held back."""
+    """Return the clinical rows the metrics may use: the clean months, minus the rows held back.
+
+    A facility with a row held back then has a smaller total than it should, which can look like a
+    fall. Assumption: such rows are few, and the front page says how many there are and whose totals
+    they touch (held_in_clean_months). The Ministry would have to say how many are too many."""
     c = clinical_with_tier(data, clean_months(data))
-    held = treated[(treated["table"] == "clinical_neonatal") & (treated["treatment"] == HOLD)]
-    held_lines = set(held["line"].dropna().astype(int))
-    return c[~c.index.isin(held_lines)]
+    return c[~c.index.isin(held_lines(treated))]
+
+
+def held_in_clean_months(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
+    """List the rows that usable_clinical takes out of the clean months. I work it out from the rows
+    themselves, so no row can leave the figures without the front page counting it."""
+    c = clinical_with_tier(data, clean_months(data))
+    out = c.loc[c.index.isin(held_lines(treated)), ["facility_id", "reporting_month", "quarter"]]
+    return out.assign(reporting_month=out["reporting_month"].astype(str)).reset_index()
 
 
 def withheld_months(data: Data) -> pd.DataFrame:
     """List each month in the file's span that the bulletin can't use, and why."""
     c = data.typed["clinical_neonatal"]
-    facilities = data.typed["facilities"]["facility_id"].nunique()
+    listed = set(data.typed["facilities"]["facility_id"])
+    facilities = len(listed)
+    ids = {pd.Period(str(m), freq="M"): set(g) for m, g in c.groupby("reporting_month", observed=True)["facility_id"]}
     span = pd.period_range(c["reporting_month"].min(), c["reporting_month"].max(), freq="M")
     rows = c.groupby("reporting_month", observed=True)["facility_id"].agg(["size", "nunique"])
     counts = {pd.Period(str(m), freq="M"): (int(r["size"]), int(r["nunique"])) for m, r in rows.iterrows()}
@@ -130,9 +178,13 @@ def withheld_months(data: Data) -> pd.DataFrame:
         else:
             if size > unique:
                 how_often = "twice" if most[month] == 2 else "more than once"
-                reasons.append(f"{repeats[month]} facilities reported {how_often}")
-            if unique < facilities:
-                reasons.append(f"{facilities - unique} facilities didn't report")
+                n = repeats[month]
+                reasons.append(f"{n} {'facility' if n == 1 else 'facilities'} reported {how_often}")
+            absent = sorted(listed - ids.get(month, set()))
+            if absent:
+                # A few names are worth printing, because somebody can ring them. A long list isn't.
+                who = f" ({', '.join(absent)})" if len(absent) <= FEW else ""
+                reasons.append(f"{len(absent)} {'facility' if len(absent) == 1 else 'facilities'} didn't report{who}")
         out.append(
             {"month": str(month), "rows": int(size), "facilities reporting": int(unique), "why": "; ".join(reasons)}
         )
@@ -155,6 +207,6 @@ def name_repairs(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
 
 
 def ordered_levels(values: pd.Series) -> pd.Series:
-    """Order the tiers from the lowest level up, with "All tiers" last."""
-    order = {t: i for i, t in enumerate([*ref.TIER_ORDER, "All tiers"])}
+    """Order the tiers from the lowest level up, then any unknown level, with "All tiers" last."""
+    order = {t: i for i, t in enumerate([*ref.TIER_ORDER, ref.UNKNOWN_LEVEL, "All tiers"])}
     return values.map(order)

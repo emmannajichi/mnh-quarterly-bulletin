@@ -117,6 +117,7 @@ COLUMN_LABELS = {
 
 
 def uid(kind: str, key: str) -> uuid.UUID:
+    """Work out an object's fixed ID from its kind and its key."""
     return uuid.uuid5(NAMESPACE, f"{kind}:{key}")
 
 
@@ -244,6 +245,8 @@ def bars(
     where: list[dict[str, Any]] | None = None,
     horizontal: bool = False,
 ) -> dict[str, Any]:
+    """Show a count as bars, one for each thing on the axis, or one for each series beside it."""
+
     form: dict[str, Any] = {
         "viz_type": "echarts_timeseries_bar",
         "x_axis": x,
@@ -268,6 +271,7 @@ def bars(
 
 
 def monthly_line(metric: str) -> dict[str, Any]:
+    """Show a rate as a line, month by month."""
     return {
         "viz_type": "echarts_timeseries_line",
         "x_axis": "month",
@@ -294,6 +298,7 @@ def monthly_line(metric: str) -> dict[str, Any]:
 def summary_table(
     groupby: list[str], metrics: list[str], sort_by: str, totals: bool = True, page: int = 0
 ) -> dict[str, Any]:
+    """Show one line for each level or facility, added up by Superset from the rows the filters pick."""
     return {
         "viz_type": "table",
         "query_mode": "aggregate",
@@ -371,6 +376,7 @@ class Layout:
         self.count = 0
 
     def tab(self, key: str, text: str) -> str:
+        """Start a page of the dashboard, as a tab."""
         tab_id = f"TAB-{key}"
         self.nodes[tab_id] = {
             "type": "TAB",
@@ -391,6 +397,7 @@ class Layout:
         return node_id
 
     def inside(self, node_id: str) -> list[str]:
+        """List the parents of a piece placed inside this one, which is how Superset nests its layout."""
         return [*self.nodes[node_id]["parents"], node_id]
 
     def row(self, tab_id: str, *items: tuple[Any, int, int]) -> None:
@@ -500,6 +507,8 @@ def select_filter(
 
 
 def build() -> None:
+    """Create or update everything in Superset, in the order each thing depends on the last: the
+    database, the datasets, the charts, the layout, the filters, and then the dashboard itself."""
     from sqlalchemy import text
     from superset import db, security_manager
     from superset.connectors.sqla.models import SqlaTable, SqlMetric
@@ -517,7 +526,7 @@ def build() -> None:
     uri = os.environ.get("MNH_SUPERSET_DB_URI")
     if database is None:
         if not uri:
-            raise SystemExit("Set MNH_SUPERSET_DB_URI to the bulletin's PostgreSQL (start.sh does).")
+            raise SystemExit("Set MNH_SUPERSET_DB_URI to the bulletin's PostgreSQL (compose.yaml does).")
         database = Database(database_name=DATABASE_NAME)
         db.session.add(database)
     if uri:
@@ -527,8 +536,13 @@ def build() -> None:
 
     with database.get_sqla_engine() as engine, engine.connect() as conn:
         facts = {k: json.loads(v) for k, v in conn.execute(text("SELECT name, value FROM bulletin.facts")).all()}
-        sample = bool(conn.execute(text("SELECT bool_and(same_as_the_sample) FROM raw.inputs")).scalar())
-        causes = {row[0] for row in conn.execute(text("SELECT cause FROM bulletin.causes"))}
+        ranked = [row[0] for row in conn.execute(text("SELECT cause FROM bulletin.causes ORDER BY deaths DESC"))]
+        tops = conn.execute(
+            text("SELECT count(*) FROM bulletin.causes WHERE deaths = (SELECT max(deaths) FROM bulletin.causes)")
+        ).scalar()
+    causes = set(ranked)
+    # The note about "other causes" is printed only when that group really is the largest, on its own.
+    other_leads = bool(ranked) and ranked[0] == "Other causes" and tops == 1
     if causes != set(CAUSES.values()):
         raise SystemExit(f"bulletin.causes names {sorted(causes)}, not the causes this dashboard names.")
     quarter, previous = facts["quarter"], facts["previous"]
@@ -637,7 +651,8 @@ def build() -> None:
         "causes": (
             "causes",
             "Causes of newborn deaths",
-            "Table 3.1 in the bulletin. Other causes is the largest group, so every other share depends on it.",
+            "Table 3.1 in the bulletin."
+            + (" Other causes is the largest group, so every other share depends on it." if other_leads else ""),
             bars("cause", "deaths", horizontal=True),
         ),
         "at_risk": (
@@ -649,7 +664,7 @@ def build() -> None:
         "checks": (
             "checks",
             "What the checks found",
-            "Hard checks hold rows back from the bulletin; soft ones flag rows that stay in.",
+            "A hard check on the monthly file holds its rows back from the bulletin. The others leave rows in and ask.",
             row_table(
                 ["check", "title", "severity", "table", "checked", "failed", "result"],
                 "check",
@@ -701,7 +716,8 @@ def build() -> None:
         slices[key] = s
     db.session.flush()
 
-    built = "sample data" if sample else "HMIS exports"
+    # The words are the bulletin's (bulletin.proto_line), so the two always say the same about their data.
+    built = {"sample": "sample data", "example": "made-up example data"}.get(facts["files read"], "HMIS exports")
     reading = (
         f"**Prototype built from {built} for a technical exercise. Not a Ministry of Health publication.**\n\n"
         "Every figure here is added up from the same rows as the quarterly bulletin, after the same checks, so "

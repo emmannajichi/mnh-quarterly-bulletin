@@ -35,4 +35,7 @@ PROVINCE_LABEL_IN_DATA: dict[str, str] = {
 # reading of the labels. They match the levels named in Wikipedia's article "Healthcare in Rwanda"
 # (https://en.wikipedia.org/wiki/Healthcare_in_Rwanda), and the HMIS unit's facility list would confirm it.
 TIER_ORDER: tuple[str, ...] = ("Health Center", "District", "Provincial", "Referral")
+# A facility whose level is blank or misspelled still counts. It goes under this label, so the levels always add up
+# to the total and nobody drops out of a figure unseen.
+UNKNOWN_LEVEL = "Level not known"
 HOSPITAL_TIERS = frozenset({"District", "Provincial", "Referral"})

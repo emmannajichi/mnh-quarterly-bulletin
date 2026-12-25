@@ -27,6 +27,8 @@ IN_ORDER = "in-order"
 READINGS = (AS_FILED, IN_ORDER)
 
 STEP_DAYS = 30
+# Assumption: when nine facilities in ten follow the pattern, the export made it, and the others lost a report.
+NEARLY_ALL = 0.9
 
 READING_COLUMNS = ["reading", "quarter", "months", "deliveries", "newborn deaths per 1,000 live births"]
 
@@ -37,43 +39,81 @@ def stepped_months(first: pd.Period, n: int) -> list[pd.Period]:
     return [pd.Period(start + pd.Timedelta(days=STEP_DAYS * k), freq="M") for k in range(n)]
 
 
-def slipped(clinical: pd.DataFrame) -> bool:
-    """Say whether every facility's months, in file order, are 30-day steps.
+def follows(months: pd.Series) -> bool:
+    """Say whether one facility's months are 30-day steps from its first, whatever order they come in.
 
-    Over a few months 30-day steps and the calendar can agree. Then there is
-    nothing to explain, so that doesn't count as a slip."""
-    if clinical.empty or clinical["reporting_month"].isna().any():
-        return False
-    for _, months in clinical.groupby("facility_id", sort=False, observed=True)["reporting_month"]:
-        filed = list(months)
-        steps = stepped_months(filed[0], len(filed))
-        if filed != steps or steps == [filed[0] + k for k in range(len(filed))]:
-            return False
-    return True
+    Over a few months 30-day steps and the calendar can agree. Then there is nothing to explain, so
+    that doesn't count as a slip."""
+    filed = sorted(months)
+    steps = stepped_months(filed[0], len(filed))
+    return filed == steps and steps != [filed[0] + k for k in range(len(filed))]
+
+
+def followers(clinical: pd.DataFrame) -> list[str]:
+    """List the facilities whose months follow the 30-day pattern."""
+    readable = clinical[clinical["reporting_month"].notna()]
+    by_facility = readable.groupby("facility_id", sort=False, observed=True)["reporting_month"]
+    return [str(fid) for fid, months in by_facility if follows(months)]
+
+
+def slipped(clinical: pd.DataFrame) -> bool:
+    """Say whether the month labels look slipped, because nearly every facility follows the pattern.
+
+    I don't ask for every facility. One lost report would break its facility's pattern, and the
+    warning would vanish just when the file needs it most."""
+    facilities = clinical["facility_id"].nunique()
+    return facilities > 0 and len(followers(clinical)) >= NEARLY_ALL * facilities
 
 
 def in_order(clinical: pd.DataFrame) -> pd.DataFrame:
     """Return the same rows, with each facility's months read as consecutive ones.
 
-    I refuse to do this when the labels don't follow the 30-day pattern: then
-    file order says nothing about months, and relabelling would invent them."""
-    if not slipped(clinical):
-        raise ValueError("the month labels don't follow 30-day steps, so I can't read the rows in order")
-    by_facility = clinical.groupby("facility_id", sort=False, observed=True)
-    first = by_facility["reporting_month"].transform("first")
-    months = [m + int(k) for m, k in zip(first, by_facility.cumcount(), strict=True)]
-    return clinical.assign(reporting_month=pd.Series(pd.PeriodIndex(months, freq="M"), index=clinical.index))
+    Assumption: the rows of each facility come in the order they were filed, oldest or newest first.
+    No column holds a filing date, so the order of the file is all there is to go on. I refuse when
+    a facility doesn't follow the 30-day pattern, or when its rows are in neither order: then the
+    file's order says nothing about months, and relabelling would invent them."""
+    out = []
+    refused = []
+    for fid, rows in clinical.groupby("facility_id", sort=False, observed=True):
+        labels = list(rows["reporting_month"])
+        if rows["reporting_month"].isna().any() or not follows(rows["reporting_month"]):
+            refused.append(str(fid))
+            continue
+        if labels == sorted(labels):
+            ordered = rows
+        elif labels == sorted(labels, reverse=True):
+            ordered = rows.iloc[::-1]
+        else:
+            refused.append(str(fid))
+            continue
+        first = min(labels)
+        months = pd.PeriodIndex([first + k for k in range(len(ordered))], freq="M")
+        out.append(ordered.assign(reporting_month=pd.Series(months, index=ordered.index)))
+    if refused:
+        some = ", ".join(refused[:3]) + (f" and {len(refused) - 3} more" if len(refused) > 3 else "")
+        raise ValueError(
+            f"I can't read the months in order, because these facilities don't follow 30-day steps: {some}."
+        )
+    return pd.concat(out).sort_index()
 
 
 def readings(clinical: pd.DataFrame) -> pd.DataFrame:
     """Compute each quarter's main figures under both readings, when the labels look slipped.
 
-    This is how I judge what the question is worth: if both readings told a
-    different story about the quarter, I wouldn't publish either."""
+    This is how I judge what the question is worth: if the two readings told a
+    different story about the quarter, I wouldn't publish either. In the sample
+    both show a small fall in deliveries that is within chance, and death rates
+    that barely move. I compare them on the facilities that follow the pattern."""
     if not slipped(clinical):
         return pd.DataFrame(columns=READING_COLUMNS)
+    clinical = clinical[clinical["facility_id"].isin(followers(clinical))]
+    try:
+        ordered = in_order(clinical)
+    except ValueError:
+        # The labels look slipped but the rows are in no clear order, so I can warn and not compare.
+        return pd.DataFrame(columns=READING_COLUMNS)
     out = []
-    for name, rows in ((AS_FILED, clinical), (IN_ORDER, in_order(clinical))):
+    for name, rows in ((AS_FILED, clinical), (IN_ORDER, ordered)):
         quarter = rows["reporting_month"].map(lambda m: f"{m.year} Q{m.quarter}")
         for q, g in rows.groupby(quarter):
             deaths = g["neonatal_deaths_0_7d"].sum() + g["neonatal_deaths_8_28d"].sum()

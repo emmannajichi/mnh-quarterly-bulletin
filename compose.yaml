@@ -31,6 +31,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # MNH_MONTHS=in-order reads each facility's rows in the order they come, for an export whose month labels have
+    # slipped (README.md says how to tell).
+    command: ["run", "--data", "/data", "--out", "/output", "--months", "${MNH_MONTHS:-as-filed}"]
     # On Linux, MNH_UID=$(id -u) lets the run write to ./output as you.
     user: "${MNH_UID:-10001}"
     environment:
@@ -41,8 +44,8 @@ services:
       - ${MNH_DATA_DIR:-./data}:/data:ro
       - ./output:/output
 
-  # This service is the dashboard. It waits for the pipeline to finish, so it is built on the tables
-  # of the run that just finished, never on the last one's.
+  # This service is the dashboard. It waits for the pipeline to finish, so when everything starts together it is
+  # built on the new tables. If a new run loads while it is up, it has to be restarted (see README.md).
   superset:
     build: ./superset
     depends_on:

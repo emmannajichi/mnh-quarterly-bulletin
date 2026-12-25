@@ -2,10 +2,11 @@
 
 Why text first: sources.read_raw reads every cell as text, so nothing gets
 converted by accident. Each kind of column (schema.py) then gets exactly one
-rule here, and a cell that breaks its rule is recorded as a problem, never
-dropped or guessed. In the sample's five files every cell passes. The
-rules still earn their place: the next monthly export may not be so tidy,
-and a pipeline that guesses is one nobody can audit.
+rule here, and a cell that breaks its rule is recorded as a problem. I never
+guess what it meant. The cost comes later: a clinical row with such a cell is
+held back from every figure (prepare.py). In the sample's five files every cell
+passes. The rules still earn their place, because the next export may not be so
+tidy, and a pipeline that guesses is one nobody can audit.
 """
 
 from __future__ import annotations
@@ -20,13 +21,21 @@ COUNT = r"\d+"
 DECIMAL = r"-?\d+(?:\.\d+)?"
 PERCENT = r"(\d+(?:\.\d+)?)%"
 MONTH = r"\d{4}-(?:0[1-9]|1[0-2])"
+# DHIS2 writes its own months without the dash, as 202401.
+DHIS2_MONTH = r"^(\d{4})(0[1-9]|1[0-2])$"
 NEVER = "Never"
 
 PROBLEM_COLUMNS = ["table", "line", "column", "value", "problem"]
 
+# Assumption: when at least half of a column breaks its rule, and at least five cells do, the file's format has
+# changed. Then I stop and show a cell, because holding back most of a file would leave a bulletin about the rest.
+FORMAT_SHARE, FORMAT_CELLS = 0.5, 5
+
 
 @dataclass
 class Parsed:
+    """This is one table after parsing: its typed values, and the cells that couldn't be typed."""
+
     # The typed values keep each row's line number in the raw file as their index, so a problem can be traced back.
     data: pd.DataFrame
     # The problems have one row for each cell that broke its column's rule.
@@ -70,6 +79,9 @@ def parse_column(raw: pd.Series, col: Column) -> tuple[dict[str, pd.Series], pd.
         ok = number.between(0, 100)
         return {col.name: number.where(ok)}, ~ok, "not a percentage from 0% to 100%"
 
+    if kind in ("month", "month_or_never"):
+        text = text.str.replace(DHIS2_MONTH, r"\1-\2", regex=True)
+
     if kind == "month":
         ok = text.str.fullmatch(MONTH)
         return {col.name: to_month(text.where(ok))}, ~ok, "not a YYYY-MM month"
@@ -101,12 +113,14 @@ def parse_column(raw: pd.Series, col: Column) -> tuple[dict[str, pd.Series], pd.
 def parse_table(table: str, raw: pd.DataFrame) -> Parsed:
     """Type every column of one table, collecting the cells that break a rule."""
     expected = [col.name for col in SCHEMA[table]]
-    if list(raw.columns) != expected:
-        # If a future export renames, drops or reorders a column, I want the run
-        # to stop here, loudly, rather than compute a metric from the wrong column.
-        raise ValueError(
-            f"{table}: the columns differ from the schema.\n  found:    {list(raw.columns)}\n  expected: {expected}"
-        )
+    if set(raw.columns) != set(expected) or len(raw.columns) != len(expected):
+        # If a future export renames, drops or adds a column, I want the run to stop here and name it. Their
+        # order doesn't matter, because I read every column by its name.
+        missing = [c for c in expected if c not in raw.columns]
+        extra = [c for c in raw.columns if c not in expected]
+        parts = [f"it lacks {', '.join(missing)}"] if missing else []
+        parts += [f"it has {', '.join(extra)}, which I don't expect"] if extra else []
+        raise ValueError(f"{table}.csv has the wrong columns: {' and '.join(parts) or 'one appears twice'}.")
     typed: dict[str, pd.Series] = {}
     problems: list[pd.DataFrame] = []
     for col in SCHEMA[table]:
@@ -114,6 +128,11 @@ def parse_table(table: str, raw: pd.DataFrame) -> Parsed:
         typed.update(values)
         if bad.any():
             hits = raw.loc[bad, col.name]
+            if len(hits) >= FORMAT_CELLS and len(hits) >= FORMAT_SHARE * len(raw):
+                raise ValueError(
+                    f"{table}.csv: {len(hits):,} of {len(raw):,} cells in {col.name} are {why}. "
+                    f'The first is "{hits.iloc[0]}" on line {hits.index[0]}.'
+                )
             problems.append(
                 pd.DataFrame(
                     {

@@ -34,6 +34,9 @@ ROW_COLUMNS = ["table", "line", "facility_id", "reporting_month", "detail"]
 
 @dataclass
 class Finding:
+    """This is what one check found: its rule in plain words, how many rows it tested, how many broke the rule,
+    and those rows."""
+
     id: str
     title: str
     rule: str
@@ -48,6 +51,7 @@ class Finding:
 
     @property
     def passed(self) -> bool:
+        """Say whether no row broke the rule."""
         return self.failed == 0
 
 
@@ -106,7 +110,9 @@ def check_inputs_recorded(hashes: dict[str, str]) -> Finding:
 
 def check_one_row_per_facility(data: Data) -> Finding:
     """C02. The four snapshot files should describe each facility once. A second
-    row would mean two answers to "how many incubators?" and no way to choose."""
+    row would mean two answers to "how many incubators?" and no way to choose.
+    When the second row is in facilities.csv, the run stops (pipeline.run), because
+    every figure needs one level and one district for each facility."""
     rows, checked = [], 0
     for table in SNAPSHOT_TABLES:
         frame = data.typed[table]
@@ -303,23 +309,18 @@ def check_no_missing_months(data: Data) -> Finding:
 
 def check_cells_parse(data: Data) -> Finding:
     """C08. Every cell fits its column's kind (schema.py) once '%' and 'Never'
-    are handled, and no cell is blank. parse.py did the work; this reports it."""
+    are handled, and no cell is blank. parse.py did the work; this reports it.
+
+    I look up the facility and the month of each bad cell, so that a row held back for
+    one blank cell is named in the query list and counted on the bulletin's front page.
+    An earlier version left them out, and a blank cell moved the headline unseen."""
     cells = sum(frame.size for frame in data.raw.values())
     problems = data.problems
-    rows = (
-        pd.DataFrame(
-            {
-                "table": problems["table"],
-                "line": problems["line"],
-                "facility_id": "",
-                "reporting_month": "",
-                "detail": problems["column"] + ": " + problems["problem"],
-            },
-            columns=ROW_COLUMNS,
-        )
-        if len(problems)
-        else pd.DataFrame(columns=ROW_COLUMNS)
-    )
+    named = [
+        _rows(str(table), data.typed[str(table)].loc[p["line"]], list(p["column"] + ": " + p["problem"]))
+        for table, p in problems.groupby("table", sort=False)
+    ]
+    rows = pd.concat(named, ignore_index=True) if named else pd.DataFrame(columns=ROW_COLUMNS)
     return Finding(
         "C08",
         "Every cell fits its column's type, and none is blank",
@@ -485,10 +486,12 @@ def check_gps_in_own_province(data: Data) -> Finding:
 
 def check_gps_clusters_by_district(data: Data) -> Finding:
     """C14. Assumption: real facilities in one district sit close together, because Rwanda's 30
-    districts share 26,338 km2, under 900 km2 each. So two facilities in the same district should be
-    much closer than two in different districts. I flag a facility whose median distance to its own
-    district's facilities is no smaller than its median distance to everyone else's."""
+    districts share 26,338 km2, under 900 km2 each on average. So two facilities in the same
+    district should be much closer than two in different districts. I flag a facility whose median
+    distance to its own district's facilities is no smaller than its median distance to everyone
+    else's. A facility with no readable point is left out, so that it can't spoil the medians."""
     f = data.typed["facilities"]
+    f = f[f["gps_lat"].notna() & f["gps_lon"].notna()]
     lat, lon = f["gps_lat"].to_numpy(), f["gps_lon"].to_numpy()
     km = haversine_km(lat[:, None], lon[:, None], lat[None, :], lon[None, :])
     district = f["district"].to_numpy(dtype=object)
@@ -540,14 +543,16 @@ def check_gps_clusters_by_district(data: Data) -> Finding:
 def check_name_matches_tier(data: Data) -> Finding:
     """C15. Assumption: a name with "Hospital" should sit at a hospital tier (District, Provincial
     or Referral); a "Health Center" at the Health Center tier. The count depends on that rule of
-    mine, so I state the rule wherever I give the count. In the bulletin's top-10 table, a conflict
-    shows up as "Nyarugenge Health Center 3" at the top of the country's referral hospitals, and a
-    reader stops trusting the page."""
+    mine, so the rule is printed beside the count in the list of checks. Capitals and the British
+    spelling don't matter, and a facility whose level can't be read isn't judged. In the bulletin's
+    top-10 table, a conflict shows up as "Nyarugenge Health Center 3" at the top of the country's
+    referral hospitals, and a reader stops trusting the page."""
     f = data.typed["facilities"]
+    f = f[f["tier_level"].notna()]
     name = f["facility_name"]
     tier = f["tier_level"].astype(str)
-    is_hospital = name.str.contains("Hospital")
-    is_centre = name.str.contains("Health Center")
+    is_hospital = name.str.contains("hospital", case=False)
+    is_centre = name.str.contains("health cent(?:er|re)", case=False)
     ok = (is_hospital & tier.isin(ref.HOSPITAL_TIERS)) | (is_centre & tier.eq("Health Center"))
     bad = ~ok
     detail = "named '" + name[bad] + "', tier '" + tier[bad] + "'"
@@ -677,7 +682,8 @@ def check_nicu_beds_match_nicu(data: Data) -> Finding:
 
 
 def check_functional_incubators_within_total(data: Data) -> Finding:
-    """C20. Working incubators are a subset of all incubators."""
+    """C20. Working incubators are a subset of all incubators. No figure in the bulletin uses them, so a row that
+    breaks this is only a question for the facility."""
     f = data.typed["facilities"]
     bad = f["incubators_functional"] > f["incubators_total"]
     return Finding(
@@ -694,7 +700,8 @@ def check_functional_incubators_within_total(data: Data) -> Finding:
 
 
 def check_trained_nurses_within_total(data: Data) -> Finding:
-    """C21. Nurses with newborn training are a subset of all nurses."""
+    """C21. Nurses with newborn training are a subset of all nurses. No figure in the bulletin uses them, so a row
+    that breaks this is only a question for the facility."""
     w = data.typed["healthcare_workers"]
     bad = w["neonatal_trained_nurses"] > w["total_nurses"]
     return Finding(
@@ -837,11 +844,12 @@ def check_staffing_ratio_rebuilds(data: Data) -> Finding:
 
 def check_monthly_outliers(data: Data) -> Finding:
     """C26. A month far from a facility's own usual level is worth a look: a typo, a merged report,
-    or a real event. I measure "far" in robust units (median and median absolute deviation, MAD), so
-    one wild month can't hide itself by dragging the average along. For small counts the MAD can be
-    tiny, so I never let it fall below 1. Above 3.5 robust units I flag it. Assumption: 3.5 is the
-    usual cut-off for this measure (Iglewicz and Hoaglin), and I haven't tuned it to this data.
-    Flagged isn't wrong: it's a question for the facility."""
+    or a real event. I measure "far" from the median, in units of the median absolute deviation
+    (MAD), so one wild month can't hide itself by dragging the average along. I multiply the MAD by
+    1.4826, which makes it equal the standard deviation when values follow a normal curve. For small
+    counts it can still be tiny, so I never let the unit fall below 1. Above 3.5 units I flag the
+    month. Assumption: 3.5 is the usual cut-off for this measure (Iglewicz and Hoaglin), and I
+    haven't tuned it to this data. Flagged isn't wrong: it's a question for the facility."""
     c = data.typed["clinical_neonatal"]
     measures = {
         "total_deliveries": c["total_deliveries"],
@@ -881,9 +889,7 @@ def check_monthly_outliers(data: Data) -> Finding:
         "clinical_neonatal",
         len(c) * len(measures),
         len(found),
-        f"{len(found)} facility-month values flagged ("
-        + ", ".join(f"{k} {v}" for k, v in counts.items())
-        + "); none breaks a hard rule.",
+        f"{len(found)} facility-month values flagged (" + ", ".join(f"{k} {v}" for k, v in counts.items()) + ").",
         found,
     )
 

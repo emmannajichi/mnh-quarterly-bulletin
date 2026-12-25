@@ -62,5 +62,5 @@ def test_none_is_a_valid_night_shift_answer():
 
 def test_a_renamed_column_stops_parsing():
     frame = raw_frame("operations", [{}]).rename(columns={"oxygen_plant": "o2_plant"})
-    with pytest.raises(ValueError, match="columns differ"):
+    with pytest.raises(ValueError, match="it lacks oxygen_plant and it has o2_plant"):
         parse_table("operations", frame)

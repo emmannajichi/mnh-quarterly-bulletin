@@ -1,6 +1,6 @@
 """These are the shared fixtures: the made-up exports every run can use, and the sample when it's present.
 
-The sample's tests pin the numbers the bulletin and my write-up quote. They
+The sample's tests pin the numbers the bulletin prints for it. They
 run only where the five sample files are available (in data/, or in the
 folder $MNH_SAMPLE_DIR names) and are byte for byte the files of 16 Dec 2026.
 CI doesn't have them, so CI skips those tests and says so.

@@ -79,7 +79,7 @@ def test_a_doubled_month_is_one_query_with_both_lines():
     assert q[["facility_id", "reporting_month", "lines"]].values.tolist() == [["GAS002", "2024-06", "7, 8"]]
     # The month is withheld for everyone: the facility's two rows can't be told apart.
     assert prepare.withheld_months(data).to_dict("records") == [
-        {"month": "2024-06", "rows": 3, "facilities reporting": 2, "why": "1 facilities reported twice"}
+        {"month": "2024-06", "rows": 3, "facilities reporting": 2, "why": "1 facility reported twice"}
     ]
     assert pd.Period("2024-06", "M") not in prepare.clean_months(data)
 
@@ -90,7 +90,7 @@ def test_missing_months_are_named_with_their_reason():
     data = three_months(clinical_neonatal=clinical)
     months = prepare.withheld_months(data)
     assert months.to_dict("records") == [
-        {"month": "2024-05", "rows": 1, "facilities reporting": 1, "why": "1 facilities didn't report"}
+        {"month": "2024-05", "rows": 1, "facilities reporting": 1, "why": "1 facility didn't report (GAS001)"}
     ]
     q = prepare.query_list(treated_of(data))
     assert q[["facility_id", "reporting_month", "lines"]].values.tolist() == [["GAS001", "2024-05", ""]]
@@ -121,4 +121,4 @@ def test_names_are_shown_with_their_level():
 
 def test_levels_sort_lowest_first_with_all_tiers_last():
     order = prepare.ordered_levels(pd.Series(["All tiers", "Referral", "Health Center"]))
-    assert order.tolist() == [4, 3, 0]
+    assert order.tolist() == [5, 3, 0]

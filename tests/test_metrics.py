@@ -75,8 +75,29 @@ def test_rate_and_its_interval():
 
 
 def test_within_chance():
-    assert m.within_chance(1500, 1450)  # They are 50 apart, and chance allows about 106.
-    assert not m.within_chance(1500, 1300)  # They are 200 apart, which is more than chance allows.
+    # By pure chance, two counts of about 1,500 can be 106 apart. When facilities move six times more than that, the
+    # limit grows by the square root of six, to about 260.
+    assert m.within_chance(1500, 1450, spread=1)
+    assert not m.within_chance(1500, 1300, spread=1)
+    assert m.within_chance(1500, 1300, spread=6)
+    assert not m.within_chance(1500, 1200, spread=6)
+
+
+def test_the_spread_is_how_much_more_facilities_move_than_chance():
+    """Two facilities record 400 and 100 births in a quarter. A change of 40 in the first has a variance of 1,600
+    against 840 expected by chance, and no change in the second has none against 200."""
+    months = ["2024-04", "2024-05", "2024-06", "2024-07", "2024-08", "2024-09"]
+    first = [
+        clinical_row("GAS001", mo, total_deliveries=n)
+        for mo, n in zip(months, [100, 100, 200, 100, 100, 240], strict=True)
+    ]
+    second = [clinical_row("GAS002", mo, total_deliveries=n) for mo, n in zip(months, [30, 30, 40] * 2, strict=True)]
+    ids = [{"facility_id": "GAS001"}, {"facility_id": "GAS002"}]
+    c = clean_clinical(data_of(clinical_neonatal=first + second, facilities=ids))
+    assert math.isclose(m.delivery_spread(c, Q3, Q2), max(1.0, (1600 / 840 + 0) / 2))
+    # Facilities can't move less than chance would move them, so the spread never falls below 1.
+    still = c.assign(total_deliveries=100)
+    assert m.delivery_spread(still, Q3, Q2) == 1.0
 
 
 # These tests use a dataset small enough to work out by hand.
@@ -122,7 +143,7 @@ def test_deliveries_sum_by_tier():
 
 def test_top_ten_orders_and_labels():
     data = tiny()
-    t = m.top_ten(clean_clinical(data), m.facility_labels(data), Q3, Q2)
+    t = m.top_ten(clean_clinical(data), m.facility_labels(data), Q3, Q2, spread=1)
     assert t["facility_id"].tolist() == ["GAS001", "GAS002"]
     assert t.loc[0, "tier"] == "District"
     assert not t.loc[0, "near-tie with next"]  # A count of 300 against 150 is no tie.
@@ -154,11 +175,32 @@ def test_real_deliveries(real):
 @pytest.mark.sample
 def test_real_top_ten(real):
     data, c = real
-    t = m.top_ten(c, m.facility_labels(data), Q3, Q2)
+    t = m.top_ten(c, m.facility_labels(data), Q3, Q2, m.delivery_spread(c, Q3, Q2))
     assert len(t) == 10
     assert t.loc[0, "facility_id"] == "NYA004" and t.loc[0, "deliveries"] == 1505
     assert t.loc[1, "tier"] == "Referral"  # Its name says health centre, but the filed level wins.
-    assert t.loc[2:8, "near-tie with next"].all()  # Places 3 to 10 are within chance of each other.
+    # Places 3 to 10 are one group: even its first and last are within chance of each other. So is the eleventh place,
+    # three deliveries behind the tenth, so the flag is set all the way down.
+    assert t.loc[2:9, "near-tie with next"].all() and not t.loc[0:1, "near-tie with next"].any()
+    assert m.within_chance(t.loc[2, "deliveries"], t.loc[9, "deliveries"], m.delivery_spread(c, Q3, Q2))
+    below = m.just_below(c, m.facility_labels(data), Q3)
+    assert (below["facility_id"], below["deliveries"]) == ("NYA107", 856)
+
+
+def test_the_fall_in_deliveries_is_within_facilities_usual_moves(real):
+    """My first version treated deliveries as pure chance and called this fall clear. Facilities move about six times
+    more than that between the two quarters, so it isn't."""
+    _, c = real
+    ch = m.deliveries_change(c, Q3, Q2)
+    assert (ch["previous"], ch["current"], ch["change"]) == (55911, 54544, -1367)
+    assert (ch["spread"], ch["limit"], ch["within chance"]) == (6.0, 1596, True)
+    assert not m.within_chance(ch["current"], ch["previous"], spread=1)
+
+
+def test_a_rise_in_every_facility_is_clear(real):
+    _, c = real
+    more = c.assign(total_deliveries=c["total_deliveries"] + 20 * (c["quarter"] == Q3))
+    assert not m.deliveries_change(more, Q3, Q2)["within chance"]
 
 
 @pytest.mark.sample
@@ -173,7 +215,7 @@ def test_real_rates(real):
 
 
 @pytest.mark.sample
-def test_real_rates_match_the_register(real):
+def test_real_rates_and_their_change(real):
     _, c = real
     r = m.rate(c["newborn_deaths"].sum(), c["live_births"].sum())
     assert round(r.value, 1) == 50.4  # This covers April to November.
@@ -319,7 +361,7 @@ def test_a_facility_new_this_quarter_has_blanks_not_a_crash():
             ),
         ]
     )
-    t = m.top_ten(c, labels, Q3, Q2).set_index("facility_id")
+    t = m.top_ten(c, labels, Q3, Q2, spread=1).set_index("facility_id")
     assert t.loc["GAS003", "rank"] == 1 and pd.isna(t.loc["GAS003", "previous rank"])
     assert pd.isna(t.loc["GAS003", "previous deliveries"])
     change = m.facility_change(c, labels, Q3, Q2)

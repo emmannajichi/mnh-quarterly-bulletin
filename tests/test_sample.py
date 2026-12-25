@@ -1,16 +1,16 @@
-"""These tests pin the sample's findings. My write-up and the bulletin quote these numbers. If a
-code change moves one of them, this file fails, and whatever quotes it has to be checked before
-anything else. That's the point: a number in the submission should never change without someone
-noticing.
+"""These tests pin what the checks and the metrics find in the sample's five files.
 
-Every test here needs the sample's five files, so CI skips them (conftest.py).
+If a code change moves one of these numbers, a test here fails, and the bulletin has to be read again before
+anything else. That's the point: a published number should never change without someone noticing. Every test
+here needs the sample's files, so CI skips them (conftest.py).
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from mnh_bulletin import checks, labels, pipeline, prepare, sources
+from mnh_bulletin import checks, labels, metrics, pipeline, prepare, sources
 from mnh_bulletin.parse import Data
 
 pytestmark = pytest.mark.sample
@@ -88,13 +88,34 @@ def test_the_run_reports_the_quarter_it_computed(run):
 
 
 def test_the_months_look_slipped_and_both_readings_agree_on_the_quarter(sample_data, sample_dir):
-    """All 117 facilities follow 30-day steps from 1 January. Read in order, the year is
-    complete, and the third quarter still shows no clear change."""
+    """All 117 facilities follow 30-day steps from 1 January. Both readings show a small fall in the third quarter's
+    deliveries, and both falls are within facilities' usual moves. Read in order, the year is complete, so the
+    bulletin moves on to the fourth quarter."""
     assert labels.slipped(sample_data.typed["clinical_neonatal"])
     both = labels.readings(sample_data.typed["clinical_neonatal"]).set_index(["reading", "quarter"])["deliveries"]
     assert both["as-filed"].tolist() == [73553, 55911, 54544, 36961]
     assert both["in-order"].tolist() == [55384, 55537, 54886, 55162]
+    c = prepare.clinical_with_tier(
+        replace(
+            sample_data,
+            typed={**sample_data.typed, "clinical_neonatal": labels.in_order(sample_data.typed["clinical_neonatal"])},
+        )
+    )
+    assert metrics.deliveries_change(c, "2024 Q3", "2024 Q2")["within chance"]
     in_order = pipeline.run(sample_dir, labels.IN_ORDER)
     assert (in_order.quarter, in_order.previous) == ("2024 Q4", "2024 Q3")
     assert in_order.tables["withheld_months"].empty
     assert in_order.facts["held back rows"] == 0
+
+
+def test_the_funnel_limits_rest_on_enough_events(run):
+    """The limits use a normal approximation, which needs about five expected events in the smallest facility."""
+    expected = {}
+    for name, events, base in (
+        ("funnel_deaths", "newborn_deaths", "live_births"),
+        ("funnel_stillbirths", "stillbirths", "total_deliveries"),
+    ):
+        t = run.tables[name]
+        level = t.groupby("tier")[events].transform("sum") / t.groupby("tier")[base].transform("sum")
+        expected[name] = round(float((level * t[base]).min()), 1)
+    assert expected["funnel_deaths"] >= 10 and expected["funnel_stillbirths"] >= 5

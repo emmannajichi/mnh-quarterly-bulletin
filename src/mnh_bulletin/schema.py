@@ -28,6 +28,9 @@ KINDS = ("id", "month", "count", "decimal", "percent", "month_or_never", "catego
 
 @dataclass(frozen=True)
 class Column:
+    """This describes one column: its name, how to read it, what it means, its unit and the answers it may hold.
+    A meaning that is my own reading starts with "Assumption:"."""
+
     name: str
     kind: str
     meaning: str
