@@ -146,12 +146,13 @@ def snapshot_rows(table: str) -> list[dict[str, object]]:
 
 
 def write(folder: Path) -> Path:
-    """Write the five made-up exports into folder, columns in the schema's order."""
+    """Write the five made-up exports into folder, with the columns in the schema's order. The lines end the same way on
+    every computer, because the page knows these files by their hashes (sources.EXAMPLE_SHA256)."""
     folder.mkdir(parents=True, exist_ok=True)
     for table, cols in SCHEMA.items():
         rows = clinical_rows() if table == "clinical_neonatal" else snapshot_rows(table)
         with (folder / f"{table}.csv").open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=[c.name for c in cols])
+            writer = csv.DictWriter(handle, fieldnames=[c.name for c in cols], lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
     return folder

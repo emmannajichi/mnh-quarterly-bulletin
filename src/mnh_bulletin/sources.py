@@ -35,11 +35,11 @@ TABLES: tuple[str, ...] = tuple(SAMPLE_SHA256)
 # These are the hashes of the made-up files in data-example/. A page built from them has to say they are made up,
 # or a reader could take six invented facilities for real ones.
 EXAMPLE_SHA256: dict[str, str] = {
-    "clinical_neonatal": "5634c5f084d4b017e2c6485f802504bc0ef099125c052f0e05dd341802112be5",
-    "facilities": "14e2d90ab1316317f93031139e9fea240c3abeaf0944c3ec82ad0e7ab4d76431",
-    "governance": "1390f2ddf28db4b1725235ff136697472c6c96e300443cdc3c78ddca0ad327e7",
-    "healthcare_workers": "88687f4de2867667dd0d424fbb7406c026bf6e21f6e08a7ab66cfbb77d92ce07",
-    "operations": "4ca09474a2f0ab0aa46ef6caa71136fd6a83cbe167da0699ebb15b6e300cf8df",
+    "clinical_neonatal": "98e532884a6662478b8daa3b7a78352bbcc446ed5bdc61b93ddb90172db50b21",
+    "facilities": "9cf04ba00cc686515b0ad36b026a820a94dfedc723f0e211852e59de0cf1e4ce",
+    "governance": "382a3ccdd359ecda9ea0cd6b48755553b0b04d6c3508d2fa8b40331396c75b11",
+    "healthcare_workers": "f210349f57ad25e0722d95cefb7c26cee608ca1907cc923caea94b83dd3db067",
+    "operations": "85c78ee0586d940a46d7138ff9c29b7649ee8efa72c6feb08a5a6a515e54fb6c",
 }
 
 

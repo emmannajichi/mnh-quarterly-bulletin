@@ -94,12 +94,13 @@ def rate(events: int, base: int, per: int = 1000) -> Rate:
 
 
 def within_chance(a: float, b: float, spread: float, z: float = Z95) -> bool:
-    """Say whether two counts of deliveries differ by less than chance alone would allow.
+    """Say whether two counts of deliveries differ by less than chance allows.
 
-    If births arrived purely by chance, two counts would differ by up to about z * sqrt(a + b).
-    Facilities move more than that from one quarter to the next, so I widen the limit by the
-    spread they show in the same file (delivery_spread). In the sample the spread is about 6,
-    so two facilities around 900 deliveries can be 200 apart and still swap places by chance.
+    If births came purely by chance, two counts would differ by up to about
+    z * sqrt(a + b). Facilities move more than that between quarters, so I
+    widen the limit by the spread they show in the same file (see
+    delivery_spread). In the sample the spread is about 6, so two facilities
+    around 900 deliveries can be 200 apart and still swap places by chance.
     """
     return abs(a - b) < z * math.sqrt(spread * (a + b))
 
