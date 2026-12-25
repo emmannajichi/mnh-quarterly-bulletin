@@ -120,6 +120,14 @@ def decoded(path: Path) -> str:
     return text
 
 
+def read_with_defaults(table: str, raw_dir: Path) -> pd.DataFrame:
+    """Read one file the way pandas would if nobody told it anything, with the same line numbers as read_raw.
+    Only check C09 uses it, to show what a careless read would lose."""
+    frame = pd.read_csv(io.StringIO(decoded(path_of(table, raw_dir))), skip_blank_lines=False)
+    frame.index = pd.RangeIndex(2, len(frame) + 2, name="line")
+    return frame
+
+
 def read_raw(table: str, raw_dir: Path) -> pd.DataFrame:
     """Read one file exactly as written: every cell as text, nothing guessed.
 

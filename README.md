@@ -12,6 +12,8 @@ You need Docker with Compose. Copy the five CSV exports into `data/` (see [data/
 docker compose up
 ```
 
+If you've pulled newer code since the last time, add `--build`, or Docker runs the old one.
+
 This starts PostgreSQL, runs the pipeline once, loads the tables, and writes the bulletin and the tables to `output/`. Open `output/bulletin.html` in a browser. Then it builds the dashboard, which the next section opens. The exports are mounted read-only, so the run can't change them.
 
 - No exports at hand? [data-example/](data-example/README.md) holds a small made-up set, six invented facilities: `MNH_DATA_DIR=./data-example docker compose up`. In PowerShell: `$env:MNH_DATA_DIR = "./data-example"; docker compose up`.
@@ -66,6 +68,8 @@ MNH_MONTHS=in-order docker compose up
 
 In PowerShell, set it first: `$env:MNH_MONTHS = "in-order"; docker compose up`. Without Docker, add `--months in-order` to the command.
 
+This needs every facility's reports to follow the pattern. When one has lost a report, nobody can say which month each of its rows belongs to, so the run stops and names it. Get the lost report first.
+
 ## Stop it, or start again from nothing
 
 - `docker compose down` stops everything. The database and any dashboard copies you saved are kept for the next start.
@@ -76,24 +80,23 @@ In PowerShell, set it first: `$env:MNH_MONTHS = "in-order"; docker compose up`. 
 | File | What it holds |
 | --- | --- |
 | `bulletin.html` | The bulletin: one file that carries its own fonts and cover photo, so it opens offline and prints on A4 |
-| `run.json` | Which files were read (their SHA-256), the version of this code, the quarter, and the facts on the page |
+| `run.json` | Which files were read (their SHA-256), a fingerprint of the code that ran, the quarter, and the facts on the page |
 | `tables/checks.csv` | The 26 checks: what each one tested and what it found |
 | `tables/query_list.csv` | The reports held back, one line for each facility and month: the list to send the HMIS team |
 | `tables/annex.csv` | Every row that failed any check, with its line number and what the bulletin did about it |
 | `tables/withheld_months.csv` | The months that can't be counted, and why |
 | `tables/month_readings.csv` | Each quarter's figures both ways, when the month labels look slipped |
 
-The other tables are the ones the bulletin and the dashboard show. If a run stops because the files can't make a bulletin, it still writes the checks and the lists of what to put right.
+The other tables are the ones the bulletin and the dashboard show. When the files can be read but can't make a bulletin, the run stops and writes the checks and the lists of what to put right into `output/stopped/`. The last issue stays as it was.
 
 ## Know its limits
 
-I left these as they are because this is a prototype. Each one needs a decision from the Ministry, or more data than one year:
+This is a prototype, and these are the things I'd change first on real data:
 
-- **One late report takes its month away from everybody.** A month counts only when every facility has exactly one report for it. When a late report keeps the newest quarter out, the run repeats an older one and says whose report is missing. The HMIS unit would have to say how many reports make a month usable.
-- **The lines on the facility charts are too narrow for real data.** They assume that facilities of one level differ only by chance. Measure how much they really differ, and widen the lines, before anyone acts on them.
-- **A report held back makes its facility's total too low.** The first page says how many there are.
-- **It compares a quarter only with the one before.** So it can't tell a season from a change.
-- **It keeps only the latest issue.**
+- **One late report takes its month away from everybody.** A month counts only when every facility in the list has exactly one report for it. So a late report in the newest quarter makes the run repeat an older one, and a gap in every quarter means no bulletin at all. A facility that is on the list and never reports has the same effect. The run says which months are left out, and names the facilities when there are three or fewer. The HMIS unit has to decide how many reports make a month usable.
+- **The lines on the facility charts may be too narrow.** They assume that facilities of one level differ only by chance. When the file shows that they differ for other reasons too, the bulletin says so and names nobody. Widening the lines is the next step.
+- **It compares a quarter only with the one before.** One year of data can't tell a season from a change.
+- **It keeps only the latest issue.** Copy `output/` to keep one.
 
 ## See what a run does
 

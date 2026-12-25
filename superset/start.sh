@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the dashboard's Superset, then serves it. Every step is safe to run
+# This script starts the dashboard's Superset, then serves it. Every step is safe to run
 # again, so a restart, or the next quarter's run, gives the same dashboard,
 # updated in place.
 set -eu

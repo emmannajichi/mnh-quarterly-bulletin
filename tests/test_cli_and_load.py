@@ -1,5 +1,6 @@
 """These tests cover the one command, and the PostgreSQL load behind it."""
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -7,6 +8,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from mnh_bulletin import cli, load, pipeline
+from tests.helpers import text_of
 
 
 def test_the_command_writes_the_tables(made_up_dir: Path, tmp_path: Path, monkeypatch, capsys):
@@ -82,3 +84,12 @@ def test_the_command_loads_when_given_a_database(made_up_dir: Path, tmp_path: Pa
     monkeypatch.setenv(load.READER_PASSWORD_ENV, "test-only")
     assert cli.main(command) == 0
     assert f"{load.READER}, can read them and change nothing" in capsys.readouterr().out
+
+
+def test_the_dashboard_gets_the_warnings_the_bulletin_prints(made_up_dir: Path, tmp_path: Path):
+    """The figures can be copied from either, so both have to carry the same warnings."""
+    assert cli.main(["run", "--data", str(made_up_dir), "--out", str(tmp_path)]) == 0
+    facts = json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["facts"]
+    page = text_of((tmp_path / "bulletin.html").read_text(encoding="utf-8")).replace("\u00a0", " ")
+    warnings = facts["before you use these figures"]
+    assert len(warnings) == 2 and all(w.replace("\u00a0", " ") in page for w in warnings)

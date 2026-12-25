@@ -5,9 +5,10 @@ I compute every metric on the rows prepare.py lets through: the clean months (ev
 has exactly one row; April to November 2024 in the sample), minus any row a hard check held back.
 So the doubled January and March rows can't leak in.
 
-The bulletin's quarter is the latest complete one, compared with the quarter before (in the
-sample, July to September 2024 against April to June: the only two quarters with all three
-months, each once). A quarter with a month missing appears only as monthly rates, because a total
+The bulletin's quarter is the latest complete one, compared with the quarter before (in the sample,
+July to September 2024 against April to June: the only two quarters with all three months, each
+once). A quarter with a month missing appears only as rates: one for each month, and one for the
+months it has, which the note beside the chart names. It never appears as a total, because a total
 over fewer months looks like a fall that never happened. The one exception is
 output/tables/month_readings.csv, which gives every quarter's total and names the months in it.
 
@@ -27,13 +28,17 @@ import numpy as np
 import pandas as pd
 
 from . import reference as ref
-from .parse import Data
+from .parse import Data, months_covered
 from .prepare import levels_of, ordered_levels
 
 # These are the standard normal values for two-sided limits of 95% and 99.8%. The funnel charts use the first as
 # their alert line and the second as their action line.
 Z95 = 1.959964
 Z998 = 3.090232
+
+# A distance that is pure chance, squared and divided by its variance, follows a chi-squared curve with one degree of
+# freedom. This is the middle value of that curve, and delivery_spread measures the facilities against it.
+CHANCE_MIDDLE = 0.4549
 
 # Assumption: a funnel needs at least three facilities to show anything. The sample's two referral hospitals get none.
 MIN_FUNNEL = 3
@@ -55,8 +60,9 @@ CAUSES = {
 
 
 def byar_interval(count: int, z: float = Z95) -> tuple[float, float]:
-    """Return the 95% interval for a Poisson count, by Byar's approximation. Assumption: births,
-    deaths and stillbirths in a quarter vary by chance the way Poisson counts do. I use Byar rather
+    """Return the 95% interval for a Poisson count, by Byar's approximation. Assumption: newborn
+    deaths and stillbirths vary by chance the way Poisson counts do. Deliveries don't, so I never
+    use this for them (delivery_spread). I use Byar rather
     than the exact (chi-squared) interval so the code needs no statistics library. From 5 events up
     it lands within 1% of the exact interval (tests/test_metrics.py tries every count to 400), and
     the counts in the bulletin run in the hundreds. Below 5 its lower limit comes out too low: for a
@@ -99,7 +105,7 @@ def within_chance(a: float, b: float, spread: float, z: float = Z95) -> bool:
     If births came purely by chance, two counts would differ by up to about
     z * sqrt(a + b). Facilities move more than that between quarters, so I
     widen the limit by the spread they show in the same file (see
-    delivery_spread). In the sample the spread is about 6, so two facilities
+    delivery_spread). In the sample it is about 6.5, so two facilities
     around 900 deliveries can be 200 apart and still swap places by chance.
     """
     return abs(a - b) < z * math.sqrt(spread * (a + b))
@@ -163,18 +169,32 @@ def by_facility(c: pd.DataFrame, quarter: str, previous: str, column: str = "tot
 def delivery_spread(c: pd.DataFrame, quarter: str, previous: str) -> float:
     """Measure how much more facilities' deliveries move between the two quarters than pure chance.
 
-    If births arrived purely by chance, a facility's change would have a variance equal to its two
-    counts added together. So I divide each change, squared, by that sum, and take the mean: 1 is
-    pure chance. In the sample it is about 6. My first version assumed 1, and it called a fall of
-    1,367 deliveries clear when the facilities' own ups and downs could produce one of 1,596.
+    I start from the typical facility: the share of its two quarters' births that came in the later
+    one. If births came purely by chance, every facility would sit near that share, and I know how
+    near. So I square each facility's distance from it and divide by the variance that chance gives.
+    Chance alone would put the middle one of these values at 0.455, and the spread says how many
+    times larger it is. In the sample it is about 6.5. My first version left the spread out, and it
+    called a fall of 1,367 deliveries clear when facilities' usual ups and downs could produce one
+    of 1,666.
 
-    I never let it fall below 1. Assumption: how far facilities moved between these two quarters is
-    how far they usually move. Two years of data would show it better, and would show the seasons."""
+    Two choices keep the answer honest. I measure from the typical facility, so a rise that every
+    facility shares counts as a rise and not as noise. And I take the middle value and not the mean,
+    because a mean lets one facility hide itself: if the second-busiest hospital in the sample
+    recorded nothing for a quarter, the mean would treble the spread, and the page would call a
+    national fall of 4.6% normal.
+
+    I never let it fall below 1, because births do come partly by chance. Assumption: how far
+    facilities moved between these two quarters is how far they usually move. Two years of data
+    would show it better, and would show the seasons."""
     both = by_facility(c, quarter, previous).dropna()
-    both = both[both.sum(axis=1) > 0]
+    births = both.sum(axis=1)
+    both, births = both[births > 0], births[births > 0]
     if both.empty:
         return 1.0
-    return max(1.0, float(((both[quarter] - both[previous]) ** 2 / both.sum(axis=1)).mean()))
+    typical = min(max(float((both[quarter] / births).median()), 0.01), 0.99)
+    by_chance = births * typical * (1 - typical)
+    distance = (both[quarter] - births * typical) ** 2 / by_chance
+    return max(1.0, float(distance.median()) / CHANCE_MIDDLE)
 
 
 def deliveries_change(c: pd.DataFrame, quarter: str, previous: str) -> dict:
@@ -218,8 +238,8 @@ def top_ten(
 
     Places too close to call are marked. I go down the list and keep adding the next place to a
     group while it is within chance of the group's first, so the first and last of a group really
-    are close, and not only each neighbour. The last place is compared with the one just below the
-    list too, because it is luck which of those two made it in (just_below).
+    are close, and not only each neighbour. A group can run past the end of the list, and then it is
+    luck which of its facilities made it in (just_below).
 
     Assumption: deliveries are a fair stand-in for the bulletin's "patient volume". No file holds
     outpatient visits or admissions, and deliveries are the core service of the care this bulletin
@@ -265,16 +285,24 @@ def top_ten(
     ]
 
 
-def just_below(c: pd.DataFrame, labels: pd.DataFrame, quarter: str, n: int = 10) -> dict | None:
-    """Name the facility just below the top ten, or return None when there isn't one."""
-    ordered = c[c["quarter"] == quarter].groupby("facility_id")["total_deliveries"].sum().sort_values(ascending=False)
-    if len(ordered) <= n:
+def just_below(c: pd.DataFrame, labels: pd.DataFrame, quarter: str, spread: float, top: pd.DataFrame) -> dict | None:
+    """Name the first facility below the top ten when chance alone could swap it into the list, and count how many
+    more could. They have to be within chance of the first place in the list's last group, as in top_ten."""
+    if top.empty or not top["near-tie with next"].iloc[-1]:
         return None
-    fid = str(ordered.index[n])
+    first = len(top) - 1
+    while first > 0 and top["near-tie with next"].iloc[first - 1]:
+        first -= 1
+    leader = float(top["deliveries"].iloc[first])
+    below = c[c["quarter"] == quarter].groupby("facility_id")["total_deliveries"].sum().drop(top["facility_id"])
+    below = below.sort_values(ascending=False)
+    close = below[[within_chance(leader, float(v), spread) for v in below]]
+    fid = str(close.index[0])
     return {
         "facility_id": fid,
-        **{k: str(labels.loc[fid, k]) for k in ("name", "tier")},
-        "deliveries": int(ordered.iloc[n]),
+        "name": str(labels.loc[fid, "name"]),
+        "deliveries": int(close.iloc[0]),
+        "how many": len(close),
     }
 
 
@@ -361,8 +389,8 @@ def causes(c: pd.DataFrame, quarter: str) -> pd.DataFrame:
 def at_risk(c: pd.DataFrame, quarter: str) -> pd.DataFrame:
     """Compute low birth weight, early birth and low Apgar score per 100 live births, by tier. These are
     newborn complications, never to be called maternal complications: no file holds maternal
-    complications or maternal deaths. I give no interval for these, because the page compares
-    nothing with them. Assumption: the babies counted as born early were born alive, which the
+    complications or maternal deaths. I give no interval for these, and the page makes no claim about
+    how the levels differ on them. Assumption: the babies counted as born early were born alive, which the
     file doesn't say."""
     q = c[c["quarter"] == quarter].assign(preterm=lambda d: d["preterm_births_28_32w"] + d["preterm_births_32_37w"])
     rows = []
@@ -391,7 +419,11 @@ def completeness(data: Data) -> dict:
     if g.empty:
         raise ValueError("governance.csv has no completeness score that can be read, and the bulletin shows them.")
     c = data.typed["clinical_neonatal"]
-    months = pd.period_range(c["reporting_month"].min(), c["reporting_month"].max(), freq="M")
+    months = months_covered(data)
+    # Nothing says what period the scores cover, but their file holds other dates. One that is later than the monthly
+    # reports shows that the file is newer than they are, and a reader should know that.
+    dates = data.typed["governance"]["protocol_last_updated"].dropna()
+    latest = str(dates.max()) if len(dates) and dates.max() > months[-1] else ""
     received = c.groupby("facility_id")["reporting_month"].nunique()
     return {
         "supplied median %": float(g.median()),
@@ -399,6 +431,7 @@ def completeness(data: Data) -> dict:
         "supplied highest %": float(g.max()),
         "facilities with a low score": int((g < LOW_SCORE).sum()),
         "facilities": int(g.size),
+        "latest date in their file": latest,
         "months expected": len(months),
         "months received (every facility)": sorted(received.unique().tolist()),
     }
@@ -484,17 +517,20 @@ def dispersion(funnel: pd.DataFrame, levels: list[str] | None = None) -> dict:
 
     I use Spiegelhalter's dispersion ratio: the mean of the facilities' squared z-scores. Near 1,
     chance explains the spread. Real routine data usually sits above 1, because facilities also
-    differ for real reasons. Then the funnel's lines have to be widened before anyone is flagged,
-    and this prototype doesn't do that yet: on real data, don't act on the facilities outside the
-    lines when this ratio is above 1. Well below 1, facilities differ less than chance allows, which
-    recorded counts rarely do. In this sample it's one more sign that the files were made for this
-    exercise. Outside the alert lines, chance alone puts about 1 facility in 20."""
+    differ for real reasons. Then the funnel's lines are too narrow, and this prototype doesn't
+    widen them yet. It says so on the page instead of naming anybody (bulletin.finding_funnel). I
+    call the lines too narrow when the ratio is further above 1 than chance would put it with this
+    many facilities, which is two standard errors, or 2 * sqrt(2 / n). Well below 1, facilities
+    differ less than chance allows, which recorded counts rarely do. In this sample it's one more
+    sign that the files were made for this exercise. Outside the alert lines, chance alone puts
+    about 1 facility in 20."""
     f = funnel if levels is None else funnel[funnel["tier"].isin(levels)]
     f = f[f["position"] != "no births to compare"]
     z = f["z"].astype(float)
     return {
         "facilities": len(f),
         "dispersion": round(float((z**2).mean()), 2),
+        "lines too narrow": bool(len(f) and (z**2).mean() > 1 + 2 * math.sqrt(2 / len(f))),
         "outside the alert lines": int((f["position"] != "inside the lines").sum()),
         "expected by chance": round(len(f) * 0.05, 1),
     }

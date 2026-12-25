@@ -11,11 +11,12 @@ tidy, and a pipeline that guesses is one nobody can audit.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import pandas as pd
 
-from .schema import SCHEMA, Column
+from .schema import FIGURES_USE, SCHEMA, Column
 
 COUNT = r"\d+"
 DECIMAL = r"-?\d+(?:\.\d+)?"
@@ -27,8 +28,9 @@ NEVER = "Never"
 
 PROBLEM_COLUMNS = ["table", "line", "column", "value", "problem"]
 
-# Assumption: when at least half of a column breaks its rule, and at least five cells do, the file's format has
-# changed. Then I stop and show a cell, because holding back most of a file would leave a bulletin about the rest.
+# Assumption: when at least half of a column can't be read, and at least five cells, the file's format has changed.
+# If the bulletin's figures use that column (schema.FIGURES_USE), I stop and show a cell, because the figures would
+# come from what little is left. Blank cells don't count, since a blank is a gap in the reports and not a format.
 FORMAT_SHARE, FORMAT_CELLS = 0.5, 5
 
 
@@ -49,6 +51,19 @@ class Data:
     raw: dict[str, pd.DataFrame]
     typed: dict[str, pd.DataFrame]
     problems: pd.DataFrame
+
+
+def months_covered(data: Data) -> pd.PeriodIndex:
+    """List the months the clinical file covers, from the first to the last that enough facilities report.
+
+    One date typed as 2042-10 would otherwise stretch the file by eighteen years, and the bulletin
+    would call every one of those months missing. Assumption: a month that fewer than one facility in
+    ten reports is a typing error, or a month that has hardly begun to come in."""
+    c = data.typed["clinical_neonatal"]
+    reporting = c.groupby("reporting_month", observed=True)["facility_id"].nunique()
+    enough = max(2, math.ceil(0.1 * data.typed["facilities"]["facility_id"].nunique()))
+    real = reporting.index[reporting >= min(enough, reporting.max())]
+    return pd.period_range(real.min(), real.max(), freq="M")
 
 
 def to_month(text: pd.Series) -> pd.Series:
@@ -128,10 +143,12 @@ def parse_table(table: str, raw: pd.DataFrame) -> Parsed:
         typed.update(values)
         if bad.any():
             hits = raw.loc[bad, col.name]
-            if len(hits) >= FORMAT_CELLS and len(hits) >= FORMAT_SHARE * len(raw):
+            odd = hits[hits.str.strip().ne("")]
+            used = col.name in FIGURES_USE.get(table, ())
+            if used and len(odd) >= FORMAT_CELLS and len(odd) >= FORMAT_SHARE * len(raw):
                 raise ValueError(
-                    f"{table}.csv: {len(hits):,} of {len(raw):,} cells in {col.name} are {why}. "
-                    f'The first is "{hits.iloc[0]}" on line {hits.index[0]}.'
+                    f"{table}.csv: {len(odd):,} of {len(raw):,} cells in {col.name} are {why}. "
+                    f'The first is "{odd.iloc[0]}" on line {odd.index[0]}.'
                 )
             problems.append(
                 pd.DataFrame(

@@ -29,7 +29,7 @@ KINDS = ("id", "month", "count", "decimal", "percent", "month_or_never", "catego
 @dataclass(frozen=True)
 class Column:
     """This describes one column: its name, how to read it, what it means, its unit and the answers it may hold.
-    A meaning that is my own reading starts with "Assumption:"."""
+    Where a meaning is my own reading, it says "Assumption:", or says that nothing states it."""
 
     name: str
     kind: str
@@ -269,5 +269,15 @@ SCHEMA: dict[str, tuple[Column, ...]] = {
     ),
 }
 
-# These four files have one row per facility and no date. Assumption: they describe 2024, the clinical file's year.
+# These four files have one row per facility and no date. Assumption: they describe the facilities at about the end of
+# October 2025, which is the latest date in them. That is a year after the clinical file's months, so I never use one
+# to explain the other.
 SNAPSHOT_TABLES = ("facilities", "governance", "healthcare_workers", "operations")
+
+# The bulletin's figures are built from these columns. When one of them arrives in a new format, the run stops. A fault
+# in any other column is only reported by the checks, because no figure depends on it.
+FIGURES_USE: dict[str, frozenset[str]] = {
+    "clinical_neonatal": frozenset(col.name for col in SCHEMA["clinical_neonatal"]),
+    "facilities": frozenset({"facility_id", "facility_name", "district", "province", "tier_level"}),
+    "governance": frozenset({"facility_id", "hmis_reporting_completeness"}),
+}

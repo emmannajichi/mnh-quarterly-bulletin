@@ -100,8 +100,10 @@ def in_order(clinical: pd.DataFrame) -> pd.DataFrame:
 def readings(clinical: pd.DataFrame) -> pd.DataFrame:
     """Compute each quarter's main figures under both readings, when the labels look slipped.
 
-    This is how I judge what the question is worth: if the two readings told a
-    different story about the quarter, I wouldn't publish either. In the sample
+    This is how I judge what the question is worth. If the two readings told a
+    different story about the quarter, nobody should publish either until it is
+    settled. Nothing in the code decides that: a person has to read both, which
+    is why the bulletin's notes print them side by side. In the sample
     both show a small fall in deliveries that is within chance, and death rates
     that barely move. I compare them on the facilities that follow the pattern."""
     if not slipped(clinical):

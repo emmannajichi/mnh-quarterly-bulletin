@@ -1,13 +1,14 @@
 """This module decides what the bulletin does with records that fail a check.
 
-checks.py finds problems and fixes nothing. This module decides by severity, and says what it
-decided for every row, and the whole list goes to output/tables/annex.csv. What has to be asked goes to query_list.csv:
+checks.py finds problems and fixes nothing. This module decides by severity. What it decided for every
+row goes to output/tables/annex.csv, and what has to be asked goes to query_list.csv.
 
 1. I hold back a clinical row that breaks a hard rule. It stays out of every
-   number, under query with the HMIS team. The one exception is the comparison of
-   the two ways to read the month labels (labels.py), which needs every row. That covers the doubled January and
-   March rows and the missing February. The file can't say which of two rows is
-   right, so any repair would be a guess shown as data.
+   number, under query with the HMIS team. In the sample, that is every doubled
+   January and March row. The file can't say which of two rows is right, so any
+   repair would be a guess shown as data. The one place held rows still count is
+   the comparison of the two ways to read the month labels (labels.py), which
+   needs every row.
 2. I repair names and places by a stated rule. Each facility is shown with its
    level beside its name as filed. Assumption: where they disagree, the tier is
    right (62 of the sample's 117 names disagree with their tier). I place
@@ -27,7 +28,7 @@ import pandas as pd
 
 from . import reference as ref
 from .checks import Finding
-from .parse import Data
+from .parse import Data, months_covered
 
 HOLD = "held back, under query with the HMIS team"
 QUERY = "under query with the HMIS team; left blank where unreadable"
@@ -74,8 +75,10 @@ def clean_months(data: Data) -> list[pd.Period]:
     clean = []
     for month, ids in c.groupby("reporting_month", observed=True)["facility_id"]:
         # I compare the IDs themselves. A count alone would pass a month where a blank ID stands in for a
-        # facility that didn't report.
-        if len(ids) == len(listed) and set(ids) == listed:
+        # facility that didn't report. A row with an ID that isn't in the list is held back (check C03), and it
+        # doesn't take the month away from the others.
+        own = ids[ids.isin(listed)]
+        if len(own) == len(listed) and set(own) == listed:
             clean.append(pd.Period(str(month), freq="M"))
     return sorted(clean)
 
@@ -136,18 +139,26 @@ def query_list(treated: pd.DataFrame) -> pd.DataFrame:
 
 
 def usable_clinical(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
-    """Return the clinical rows the metrics may use: the clean months, minus the rows held back.
-
-    A facility with a row held back then has a smaller total than it should, which can look like a
-    fall. Assumption: such rows are few, and the front page says how many there are and whose totals
-    they touch (held_in_clean_months). The Ministry would have to say how many are too many."""
+    """Return the clinical rows the metrics may use: the clean months, minus the rows held back."""
     c = clinical_with_tier(data, clean_months(data))
     return c[~c.index.isin(held_lines(treated))]
 
 
+def like_for_like(c: pd.DataFrame, listed: set[str], quarter: str, previous: str) -> tuple[pd.DataFrame, list[str]]:
+    """Leave a facility out of both quarters when it lacks a month in either, and say which facilities those are.
+
+    A facility with one report held back has a smaller total than it should, and the whole country would
+    seem to have had fewer births. So I compare the same facilities over the same months. The front page
+    says how many are left out. Their other months stay in the chart of months."""
+    two = c["quarter"].isin([quarter, previous])
+    months = c[two].groupby("facility_id")["reporting_month"].nunique()
+    left_out = sorted(listed - set(months.index[months == 6]))
+    return c[~(two & c["facility_id"].isin(left_out))], left_out
+
+
 def held_in_clean_months(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
     """List the rows that usable_clinical takes out of the clean months. I work it out from the rows
-    themselves, so no row can leave the figures without the front page counting it."""
+    themselves, so no row can leave the figures without the front page counting it, whatever broke it."""
     c = clinical_with_tier(data, clean_months(data))
     out = c.loc[c.index.isin(held_lines(treated)), ["facility_id", "reporting_month", "quarter"]]
     return out.assign(reporting_month=out["reporting_month"].astype(str)).reset_index()
@@ -159,7 +170,7 @@ def withheld_months(data: Data) -> pd.DataFrame:
     listed = set(data.typed["facilities"]["facility_id"])
     facilities = len(listed)
     ids = {pd.Period(str(m), freq="M"): set(g) for m, g in c.groupby("reporting_month", observed=True)["facility_id"]}
-    span = pd.period_range(c["reporting_month"].min(), c["reporting_month"].max(), freq="M")
+    span = months_covered(data)
     rows = c.groupby("reporting_month", observed=True)["facility_id"].agg(["size", "nunique"])
     counts = {pd.Period(str(m), freq="M"): (int(r["size"]), int(r["nunique"])) for m, r in rows.iterrows()}
     per_facility = c.groupby(["reporting_month", "facility_id"], observed=True).size()
@@ -185,6 +196,10 @@ def withheld_months(data: Data) -> pd.DataFrame:
                 # A few names are worth printing, because somebody can ring them. A long list isn't.
                 who = f" ({', '.join(absent)})" if len(absent) <= FEW else ""
                 reasons.append(f"{len(absent)} {'facility' if len(absent) == 1 else 'facilities'} didn't report{who}")
+            strangers = sorted(ids.get(month, set()) - listed)
+            if strangers:
+                named = ", ".join(f"'{s}'" for s in strangers[:FEW])
+                reasons.append(f"{len(strangers)} ID not in facilities.csv reported ({named})")
         out.append(
             {"month": str(month), "rows": int(size), "facilities reporting": int(unique), "why": "; ".join(reasons)}
         )

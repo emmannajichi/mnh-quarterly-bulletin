@@ -83,21 +83,41 @@ def test_within_chance():
     assert not m.within_chance(1500, 1200, spread=6)
 
 
-def test_the_spread_is_how_much_more_facilities_move_than_chance():
-    """Two facilities record 400 and 100 births in a quarter. A change of 40 in the first has a variance of 1,600
-    against 840 expected by chance, and no change in the second has none against 200."""
-    months = ["2024-04", "2024-05", "2024-06", "2024-07", "2024-08", "2024-09"]
-    first = [
-        clinical_row("GAS001", mo, total_deliveries=n)
-        for mo, n in zip(months, [100, 100, 200, 100, 100, 240], strict=True)
+def quarters_of(counts: dict[str, tuple[int, int]]) -> pd.DataFrame:
+    """Make clean rows for facilities with these deliveries in the two quarters, split evenly over the months."""
+    rows = [
+        {"facility_id": fid, "quarter": q, "total_deliveries": total}
+        for fid, pair in counts.items()
+        for q, total in zip((Q2, Q3), pair, strict=True)
     ]
-    second = [clinical_row("GAS002", mo, total_deliveries=n) for mo, n in zip(months, [30, 30, 40] * 2, strict=True)]
-    ids = [{"facility_id": "GAS001"}, {"facility_id": "GAS002"}]
-    c = clean_clinical(data_of(clinical_neonatal=first + second, facilities=ids))
-    assert math.isclose(m.delivery_spread(c, Q3, Q2), max(1.0, (1600 / 840 + 0) / 2))
-    # Facilities can't move less than chance would move them, so the spread never falls below 1.
-    still = c.assign(total_deliveries=100)
-    assert m.delivery_spread(still, Q3, Q2) == 1.0
+    return pd.DataFrame(rows)
+
+
+def test_the_spread_is_how_much_more_facilities_move_than_chance():
+    """The typical facility here has as many births in one quarter as in the other. The middle one of the five moves
+    from 100 to 140: 20 away from an even split of 240, where chance has a variance of 60. That is 6.67, against the
+    0.455 that chance alone would put in the middle."""
+    c = quarters_of({"A": (100, 100), "B": (100, 100), "C": (100, 140), "D": (140, 100), "E": (100, 160)})
+    assert math.isclose(m.delivery_spread(c, Q3, Q2), 400 / 60 / 0.4549)
+    # Births do come partly by chance, so the spread never falls below 1.
+    assert m.delivery_spread(quarters_of({"A": (100, 100), "B": (90, 90)}), Q3, Q2) == 1.0
+
+
+def test_a_rise_every_facility_shares_is_not_noise():
+    """When every facility records a fifth more births, that is the clearest change there is."""
+    c = quarters_of({f"F{n}": (100 * n, 120 * n) for n in range(1, 9)})
+    assert m.delivery_spread(c, Q3, Q2) == 1.0
+    assert not m.deliveries_change(c, Q3, Q2)["within chance"]
+
+
+def test_one_facility_cannot_hide_its_own_fall():
+    """Forty facilities move a little, some up and some down, and a big one closes. A spread worked out as a mean would
+    grow with that one fall until the fall looked normal. The middle value hardly moves, so the change stays clear."""
+    steady = {f"F{n:02d}": (500, 500 + 4 * (n - 20)) for n in range(41)}
+    open_, closed = quarters_of({**steady, "BIG": (1500, 1500)}), quarters_of({**steady, "BIG": (1500, 0)})
+    assert m.delivery_spread(closed, Q3, Q2) < 1.5 * m.delivery_spread(open_, Q3, Q2)
+    assert m.deliveries_change(open_, Q3, Q2)["within chance"]
+    assert not m.deliveries_change(closed, Q3, Q2)["within chance"]
 
 
 # These tests use a dataset small enough to work out by hand.
@@ -183,8 +203,19 @@ def test_real_top_ten(real):
     # three deliveries behind the tenth, so the flag is set all the way down.
     assert t.loc[2:9, "near-tie with next"].all() and not t.loc[0:1, "near-tie with next"].any()
     assert m.within_chance(t.loc[2, "deliveries"], t.loc[9, "deliveries"], m.delivery_spread(c, Q3, Q2))
-    below = m.just_below(c, m.facility_labels(data), Q3)
-    assert (below["facility_id"], below["deliveries"]) == ("NYA107", 856)
+    below = m.just_below(c, m.facility_labels(data), Q3, m.delivery_spread(c, Q3, Q2), t)
+    assert (below["facility_id"], below["deliveries"], below["how many"]) == ("NYA107", 856, 13)
+
+
+@pytest.mark.sample
+def test_a_closed_hospital_is_a_clear_fall(real):
+    """The question a health minister would ask: if the second-busiest hospital closed, would the page notice?"""
+    _, c = real
+    closed = c.assign(
+        total_deliveries=c["total_deliveries"].where((c["facility_id"] != "KIC012") | (c["quarter"] != Q3), 0)
+    )
+    ch = m.deliveries_change(closed, Q3, Q2)
+    assert (ch["change"], ch["spread"], ch["within chance"]) == (-2584, 6.54, False)
 
 
 def test_the_fall_in_deliveries_is_within_facilities_usual_moves(real):
@@ -193,7 +224,7 @@ def test_the_fall_in_deliveries_is_within_facilities_usual_moves(real):
     _, c = real
     ch = m.deliveries_change(c, Q3, Q2)
     assert (ch["previous"], ch["current"], ch["change"]) == (55911, 54544, -1367)
-    assert (ch["spread"], ch["limit"], ch["within chance"]) == (6.0, 1596, True)
+    assert (ch["spread"], ch["limit"], ch["within chance"]) == (6.54, 1666, True)
     assert not m.within_chance(ch["current"], ch["previous"], spread=1)
 
 
@@ -289,6 +320,7 @@ def test_dispersion_arithmetic():
     assert m.dispersion(f) == {
         "facilities": 4,
         "dispersion": 1.5,
+        "lines too narrow": False,
         "outside the alert lines": 1,
         "expected by chance": 0.2,
     }
@@ -300,7 +332,13 @@ def test_real_facilities_vary_less_than_chance(real):
     # Chance alone would put about 6 of the 115 outside the alert lines; none is.
     data, c = real
     d = m.dispersion(m.facility_funnel(c, m.facility_labels(data), Q3), ["Health Center", "District", "Provincial"])
-    assert d == {"facilities": 115, "dispersion": 0.26, "outside the alert lines": 0, "expected by chance": 5.8}
+    assert d == {
+        "facilities": 115,
+        "dispersion": 0.26,
+        "lines too narrow": False,
+        "outside the alert lines": 0,
+        "expected by chance": 5.8,
+    }
 
 
 @pytest.mark.sample

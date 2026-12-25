@@ -1,18 +1,18 @@
 """This module writes the bulletin: one HTML page from one run.
 
-A cover opens it, as agency reports open: a photo and the title, with no data on it. Then I put
-the story first, all on one printed page: the quarter in two sentences, a short table of its
-figures beside the quarter before, the main points, who should follow up what, and "Before you use
-these figures". The detail follows, a page or two for each section, with reporting and the data we
-don't have last. Every section opens with a sentence that says what it shows, because a busy reader
-may read nothing else. A contents box lists the seven items I was asked to cover and where each one
-is, including the ones the files can't fill.
+A cover opens it, as agency reports open: a photo and the title, with no data on it. Then I put the
+story first, on one printed page unless a file has a great deal wrong with it: the quarter in two
+sentences, a short table of its figures beside the quarter before, the main points, who should
+follow up what, and "Before you use these figures". The detail follows, a page or two for each
+section, with reporting and the data we don't have last. Every section opens with a sentence that
+says what it shows, because a busy reader may read nothing else. A contents box lists the seven
+items I was asked to cover and where each one is, including the ones the files can't fill.
 
 What goes in: those items as far as the data goes, plus newborn outcomes, because the clinical file
 is about newborns. Only deliveries are ranked. Death rates are shown by level with intervals, and
 each facility is placed on a funnel plot against its own level, because ranking facilities by a rate
 built on a handful of deaths mostly ranks chance. The bulletin's quarter is the latest complete one,
-compared with the quarter before. Later months appear only as monthly rates.
+compared with the quarter before. Later months appear only in the chart of months, as rates.
 
 What stays out: staffing, equipment, oxygen and stock-outs. None of the seven items asks for them,
 and most of their columns don't say what period they cover. checks.py still reads them, so their
@@ -47,8 +47,9 @@ import pandas as pd
 from . import labels
 from . import metrics as m
 from . import reference as ref
+from .parse import months_covered
 from .pipeline import Run
-from .prepare import LEVEL_ONE
+from .prepare import FEW, LEVEL_ONE
 from .sources import origin
 from .style import CSS, FONT_FACE, around, photo
 
@@ -195,7 +196,7 @@ def pct_change(change: Any, before: Any) -> float:
 
 
 def signed_pct(p: float) -> str:
-    """'+2.4', '−2.4', or '0.0' for a change too small to show, never '−0.0'."""
+    """Write a change in percent with its sign, as '+2.4' or '−2.4'. One too small to show is '0.0', never '−0.0'."""
     r = round(p, 1)
     return "0.0" if r == 0 else ("+" if r > 0 else "") + dec(r)
 
@@ -344,7 +345,7 @@ def month_coverage(r: Run) -> pd.DataFrame:
     repeated = {str(k): int(v) for k, v in per.apply(lambda s: (s > 1).sum()).items()}
     most = {str(k): int(v) for k, v in per.max().items()}
     out = []
-    for month in pd.period_range(c["reporting_month"].min(), c["reporting_month"].max(), freq="M"):
+    for month in months_covered(r.data):
         key = str(month)
         n, facilities, twice = rows.get(key, 0), reporting.get(key, 0), repeated.get(key, 0)
         if key in usable:
@@ -496,6 +497,9 @@ class Bulletin:
         # The quarter before needs its year only when it's in another year.
         self.prev_span = span(self.prev, quarter_parts(self.prev)[0] != quarter_parts(self.q)[0])
         self.total = int(r.facts["facilities"])
+        # A facility with a report held back is out of both quarters, so the figures cover the others.
+        self.left_out = list(r.facts["facilities left out of both quarters"])
+        self.counted = self.total - len(self.left_out)
         self.origin = origin(r.hashes)
         self.sample = self.origin == "sample"
         self.made = made_on(r.started)
@@ -511,6 +515,14 @@ class Bulletin:
         self.repaired = set(r.tables["name_repairs"]["facility_id"].astype(str))
         self.coverage = month_coverage(r)
         self._ids = count(1)
+
+    def facilities_counted(self) -> str:
+        """Say how many facilities the figures cover, and out of how many when some are left out."""
+        return (
+            f"{num(self.total)} facilities"
+            if not self.left_out
+            else f"{num(self.counted)} of {num(self.total)} facilities"
+        )
 
     def uid(self, prefix: str) -> str:
         """Give each chart part an ID of its own, because screen readers need them and no two may be the same."""
@@ -600,8 +612,8 @@ class Bulletin:
         return self.svg(width, h, f"Newborn deaths per 1,000 live births by level, {self.q_span}", desc, p, cls)
 
     def month_states(self, year: int) -> dict[int, str]:
-        """List the state of each month of the bulletin's year: used, one of WITHHELD, or 'not yet' when the file
-        ends before it."""
+        """List the state of each month of the bulletin's year: used, one of WITHHELD, 'not yet' when the file ends
+        before it, or 'not in the file' when the file begins after it."""
         cov = {(p.year, p.month): str(s) for p, s in zip(self.coverage["month"], self.coverage["state"], strict=True)}
         last = self.coverage["month"].max()
         out = {}
@@ -1061,8 +1073,8 @@ class Bulletin:
 
     def finding_funnel(self) -> MainPoint:
         """Say how many facilities sit outside the lines for their level. The lines assume that facilities of one
-        level differ only by chance, and this prototype doesn't widen them when they differ for real reasons too
-        (metrics.dispersion says how to tell). Until it does, a facility outside the lines is a question to ask."""
+        level differ only by chance. When they clearly differ for other reasons too, the lines are too narrow, and
+        this prototype doesn't widen them. Then the page says so, and names nobody (metrics.dispersion)."""
         if not self.levels:
             return MainPoint("", "", "")
         n = len(self.funnel)
@@ -1075,6 +1087,15 @@ class Bulletin:
                 f"The {n} facilities compared are within the expected range",
             )
         out = n - inside
+        if self.spread is not None and self.spread["lines too narrow"]:
+            times_more = dec(float(self.spread["dispersion"]))
+            return MainPoint(
+                f"{out} of {n} facilities {'sits' if out == 1 else 'sit'} outside the alert lines for their level. But "
+                f"facilities differ from each other {times_more} times as much as chance makes them differ, so the "
+                "lines are too narrow to judge anyone by.",
+                "They have to be widened before a facility is asked to explain its rate.",
+                "The facility charts can't single anyone out yet",
+            )
         above = int(self.funnel["position"].str.startswith("above").sum())
         return MainPoint(
             f"{out} of {n} facilities {'sits' if out == 1 else 'sit'} outside the alert lines for their level: "
@@ -1099,17 +1120,18 @@ class Bulletin:
         A bulletin earns its hours only when somebody acts on it, so each request names an office
         and one thing to do. Every request comes from a rule, and one that doesn't apply this
         quarter isn't printed."""
-        asks = []
+        asks, unit = [], []
         out = [p for p, s in zip(self.coverage["month"], self.coverage["state"], strict=True) if s != "used"]
         if out:
             ask = f"Confirm or supply the months this issue can't count: {month_list(out)}."
             if self.slip() is not None:
                 ask = f"Say whether the month labels slipped. If they didn't, confirm or supply {month_list(out)}."
-            asks.append(("HMIS unit", ask))
-        held, _ = self.held_in_quarters()
+            unit.append(ask)
+        held = self.held_in_quarters()
         if held:
-            what = "report" if held == 1 else f"{held} reports"
-            asks.append(("HMIS unit", f"Check the {what} held back in these two quarters. query_list.csv names them."))
+            unit.append(f"Check the {'report' if held == 1 else f'{held} reports'} held back (see query_list.csv).")
+        if unit:
+            asks.append(("HMIS unit", " ".join(unit)))
         if self.finding_levels().title == GAP_TITLE:
             asks.append(
                 (
@@ -1118,7 +1140,7 @@ class Bulletin:
                 )
             )
         outside = int((self.funnel["position"] != "inside the lines").sum()) if self.levels else 0
-        if outside:
+        if outside and not (self.spread is not None and self.spread["lines too narrow"]):
             asks.append(
                 (
                     "Maternal health programme",
@@ -1228,9 +1250,9 @@ class Bulletin:
                 sentence(f"{a} and {b} recorded {dec(100 * float(levels.iloc[:2].sum()) / every)}% of deliveries")
             )
         top = self.r.tables["top_ten"]
-        if self.total > len(top):
+        if self.counted > len(top):
             share = 100 * float(top["deliveries"].sum()) / every
-            text.append(f"The {len(top)} busiest of the {num(self.total)} facilities recorded {dec(share)}%.")
+            text.append(f"The {len(top)} busiest of the {num(self.counted)} facilities recorded {dec(share)}%.")
         return f'<p class="lead">{esc(" ".join(text))}</p>' if text else ""
 
     def lead_outcomes(self) -> str:
@@ -1377,23 +1399,23 @@ class Bulletin:
         below = self.r.facts["just below the top ten"]
         for first, last in self.tie_groups(flags):
             counts = [float(v) for v in t["deliveries"].iloc[first : last + 1]]
+            joined = "and" if last == first + 1 else "to"
             said = (
                 ""
                 if first == last
                 else (
-                    f"Places {first + 1} {'and' if last == first + 1 else 'to'} {last + 1} are only "
-                    f"{num(max(counts) - min(counts))} deliveries apart, "
-                    "so they could swap by chance from one quarter to the next."
+                    f"Places {first + 1} {joined} {last + 1} are only {num(max(counts) - min(counts))} "
+                    "deliveries apart, so they could swap by chance from one quarter to the next."
                 )
             )
             if below and last == len(t) - 1 and flags[last]:
-                next_one = (
-                    f"{below['name']} ({below['facility_id']}), just below this list with {num(below['deliveries'])}"
-                )
+                more = int(below["how many"])
+                who = f"{below['name']} ({below['facility_id']}, {num(below['deliveries'])})"
+                others = who if more == 1 else f"{more} facilities below this list, starting with {who}"
                 said += (
-                    f" So could {next_one}."
+                    f" So could {others}."
                     if said
-                    else (f"Place {last + 1} could swap by chance with {next_one}, from one quarter to the next.")
+                    else (f"Place {last + 1} could swap by chance with {others}, from one quarter to the next.")
                 )
             close[first] = esc(said)
         rows = []
@@ -1572,18 +1594,22 @@ class Bulletin:
                 f"In the monthly file facilities have between {min(months)} and {max(months)} of "
                 f"{c['months expected']} months."
             )
-        return f"<p>What the scores measure, and over which period, isn't stated.</p><p>{received}</p>"
+        latest = c["latest date in their file"]
+        newer = (
+            f" Their file has dates up to {month_name(pd.Period(latest, freq='M'), True)}, long after these months."
+            if latest
+            else ""
+        )
+        return f"<p>What the scores measure, and over which period, isn't stated.{newer}</p><p>{received}</p>"
 
     def gaps_grid(self) -> str:
         """Write the boxes for the items the files can't fill."""
         return '<div class="gaps">' + "".join(gap_box(*g) for g in GAPS) + "</div>"
 
-    def held_in_quarters(self) -> tuple[int, int]:
-        """Count the reports held back inside the two quarters compared, and the facilities they belong to. The
-        list comes from the rows that left the figures (prepare.held_in_clean_months), so none can be missed."""
-        held = self.r.tables["held_in_clean_months"]
-        inside = held[held["quarter"].isin([self.prev, self.q])]
-        return len(inside), int(inside["facility_id"].nunique())
+    def held_in_quarters(self) -> int:
+        """Count the reports held back inside the two quarters compared. The list comes from the rows that left the
+        figures (prepare.held_in_clean_months), so none can be missed."""
+        return int(self.r.tables["held_in_clean_months"]["quarter"].isin([self.prev, self.q]).sum())
 
     def slip(self) -> tuple[int, int, float] | None:
         """Return this quarter's deliveries, the quarter before's and this quarter's newborn death rate if the
@@ -1627,27 +1653,33 @@ class Bulletin:
             f"{self.prev_span}, and {dec(rate)} newborn deaths per 1,000 live births."
         )
 
-    def block_caveats(self) -> str:
-        """Write "Before you use these figures": what the figures leave out, and what is in doubt. It is on the
-        first page, because the first page is the one that gets forwarded."""
+    def caveats(self) -> list[str]:
+        """List what the figures leave out, and what is in doubt. The first page prints them, because the first page is
+        the one that gets forwarded, and the dashboard prints the same ones."""
         items = []
         usable = [pd.Period(s, freq="M") for s in self.r.facts["usable months"]]
         why = sentence(left_out(self.coverage, self.total))
         items.append(f"Only {month_runs(usable)} can be counted." + (f" {why}" if why else ""))
-        held, facilities = self.held_in_quarters()
+        held = self.held_in_quarters()
         if held:
-            items.append(
+            line = (
                 f"{held} report{'s' if held != 1 else ''} in {self.prev_span} and {self.q_span} "
-                f"{'are' if held != 1 else 'is'} held back under query, so the totals for {facilities} "
-                f"facilit{'ies' if facilities != 1 else 'y'} are too low."
+                f"{'are' if held != 1 else 'is'} held back under query."
             )
+            n = len(self.left_out)
+            if n:
+                named = f" ({', '.join(self.left_out)})" if n <= FEW else ""
+                line += (
+                    f" So {n} facilit{'ies' if n != 1 else 'y'}{named} {'are' if n != 1 else 'is'} left out of both "
+                    "quarters, to compare like with like."
+                )
+            items.append(line)
         unknown = self.r.facts["facilities with no known level"]
         if unknown:
             n = len(unknown)
             items.append(
                 f"The level of {n} facilit{'ies' if n != 1 else 'y'} can't be read. "
-                f"{'They count' if n != 1 else 'It counts'} "
-                "in the totals, and not in any comparison between levels."
+                f"{'They count' if n != 1 else 'It counts'} in the totals, and not in any comparison between levels."
             )
         found = self.slip()
         if self.r.facts["month labels read"] == labels.IN_ORDER:
@@ -1664,10 +1696,14 @@ class Bulletin:
         elif self.r.facts["month labels look slipped"]:
             items.append("The month labels may have slipped, so these may be the wrong months: see Notes on the data.")
         items.append("The files don't say what the completeness scores in section\u00a04 measure.")
+        return items
+
+    def block_caveats(self) -> str:
+        """Write the box that prints the caveats."""
         return (
             '<aside class="caveats" aria-labelledby="cav">'
             '<h2 id="cav"><span>Before you use these figures</span></h2><ul>'
-            + "".join(f"<li>{esc(i)}</li>" for i in items)
+            + "".join(f"<li>{esc(i)}</li>" for i in self.caveats())
             + "</ul></aside>"
         )
 
@@ -1687,7 +1723,7 @@ class Bulletin:
         credits the photo and the fonts require."""
         notes = [self.slip_note()] if self.slip_note() else []
         notes.append(
-            f"The figures cover births in these {self.total} facilities, so they can't be set beside survey "
+            f"The figures cover births in these {self.counted} facilities, so they can't be set beside survey "
             "figures for the whole population."
         )
         sp = self.spread
@@ -1745,13 +1781,17 @@ class Bulletin:
         cell (sd) level beside it, two equal cells (pair), or one cell across the page. See
         style.py.
 
-        Section 3 goes from the general to the particular: by level, month by month, then facility by
-        facility. On paper each numbered section starts a page, and each was sized to fill the pages it
-        takes with room for a longer sentence next quarter."""
+        Section 3 goes from the general to the particular: by level, month by month, then facility
+        by facility. On paper each numbered section starts a page. The page breaks suit the sample.
+        A file with much more wrong with it can push a part onto a page of its own, and nothing is
+        cut off when it does."""
         scores, table = self.block_completeness("Table 4.1")
+        # A file with more wrong than the sample needs more warnings and more follow-up. On paper the first section
+        # then sets its parts closer together, so that it still fits on one page.
+        tight = " tight" if len(self.caveats()) > 3 else ""
         return (
-            '<section class="sec" id="this-quarter" aria-labelledby="h-1">'
-            + self.heading(1, "h-1", "This quarter", f"{num(self.total)} facilities, {self.q_span}")
+            f'<section class="sec{tight}" id="this-quarter" aria-labelledby="h-1">'
+            + self.heading(1, "h-1", "This quarter", f"{self.facilities_counted()}, {self.q_span}")
             + f'<p class="verdict">{esc(self.verdict())}</p>'
             + f'<div class="span">{self.table_quarter("Table 1.1")}</div>'
             + f'<div class="m">{self.findings()}{self.follow_up()}</div>'

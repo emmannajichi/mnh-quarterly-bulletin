@@ -102,7 +102,7 @@ def test_figures_and_tables_are_numbered_and_sourced(page: str):
 def test_every_contents_line_leads_somewhere(page: str):
     ids = re.findall(r'id="([^"]+)"', page)
     assert len(ids) == len(set(ids))  # No id is used twice.
-    assert len(bulletin.CONTENTS) == 7  # The bulletin has seven standard items.
+    assert len(bulletin.CONTENTS) == 7  # The bulletin was asked to cover seven items.
     sections = re.findall(r'<section class="sec[^"]*" id="([^"]+)"', page)
     for anchor, label, _, number in bulletin.CONTENTS:
         assert anchor in ids, label
@@ -191,9 +191,7 @@ def test_more_deliveries_everywhere_turn_the_words_round(tmp_path: Path):
     assert " from five HMIS exports. Not a Ministry of Health publication." in words  # The files aren't the example.
 
 
-def test_one_facility_can_move_the_total_without_a_clear_change(tmp_path: Path):
-    """One hospital of the six records 100 more deliveries a month. The page says how much deliveries rose and who
-    did it, and that one facility's jump isn't a change across the country."""
+def test_one_hospitals_jump_is_clear_and_the_page_says_whose_it_is(tmp_path: Path):
     folder = made_up.write(tmp_path / "one")
 
     def more(row: dict[str, str]) -> None:
@@ -201,13 +199,39 @@ def test_one_facility_can_move_the_total_without_a_clear_change(tmp_path: Path):
             add(row, total_deliveries=100, live_births=100)
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", more))))
-    assert "Facilities recorded 2,016 deliveries, 17.5% more than in April to June (1,716)." in words
-    assert "That is within their usual ups and downs. Provincial hospitals rose most, by 65.8%" in words
-    assert "Nothing clearly changed this quarter. Deliveries rose by 17.5%, within their usual ups and downs." in words
-    assert "Deliveries: no clear change" in words
+    assert (
+        "Facilities recorded 2,016 deliveries, 17.5% more than in April to June (1,716). Provincial hospitals" in words
+    )
+    assert "Provincial hospitals rose most, by 65.8%, but there is only one." in words
+    assert "Deliveries rose by 17.5% from April to June. The newborn death" in words
     assert "The largest rise was at provincial hospitals, +65.8%." in words
     assert "Almost all of that is one facility, Huye Provincial Hospital (HUY004): +300 deliveries." in words
     assert "Huye district Ask Huye Provincial Hospital (HUY004) why it recorded 300 more deliveries than in" in words
+
+
+def test_lines_too_narrow_name_nobody(run: pipeline.Run):
+    """When facilities differ for real reasons, the lines on the chart put ordinary ones outside. The page says that
+    the lines are at fault, and asks nobody to explain a rate."""
+    ids = [f"F{n:02d}" for n in range(30)]
+    funnel = pd.DataFrame(
+        {
+            "facility_id": ids,
+            "newborn_deaths": [10, 90] * 15,
+            "live_births": 1000,
+            "name": ids,
+            "tier": "District",
+            "district": "Huye",
+            "rate": [10.0, 90.0] * 15,
+            "level rate": 50.0,
+            "z": [-5.8, 5.8] * 15,
+            "position": ["below the action line", "above the action line"] * 15,
+        }
+    )
+    b = bulletin_with(run, funnel_deaths=funnel)
+    point = b.finding_funnel()
+    assert point.title == "The facility charts can't single anyone out yet"
+    assert "33.6 times as much as chance" in point.head
+    assert "outside the alert lines" not in b.follow_up()
 
 
 def test_fewer_deliveries_say_fewer(tmp_path: Path):
@@ -248,8 +272,9 @@ def test_a_row_held_back_inside_the_quarters_is_named(tmp_path: Path):
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", broken))))
     assert "1 report in April to June and July to September 2024 is held back under query" in words
-    assert "the totals for 1 facility are too low." in words
-    assert "Check the report held back in these two quarters. query_list.csv names them." in words
+    assert "So 1 facility (GAS001) is left out of both quarters, to compare like with like." in words
+    assert "Check the report held back (see query_list.csv)." in words
+    assert "1 This quarter 5 of 6 facilities, July to September 2024" in words
 
 
 # These tests check the findings on small tables made for the purpose.
@@ -543,7 +568,9 @@ def test_the_sample_reads_right(sample_dir: Path):
         "Provincial and district hospitals recorded 74.3% of deliveries. The 10 busiest of the 117 facilities "
         "recorded 18.1%.",
         "Places 3 to 10 are only 103 deliveries apart, so they could swap by chance from one quarter to the next. So "
-        "could Nyamasheke Health Center 1 (NYA107), just below this list with 856.",
+        "could 13 facilities below this list, starting with Nyamasheke Health Center 1 (NYA107, 856).",
+        "What the scores measure, and over which period, isn't stated. Their file has dates up to October 2025, long "
+        "after these months.",
         "Facilities recorded 2,691 newborn deaths and 1,579 stillbirths this quarter. Over the 8 months counted, "
         "the newborn death rate ran from 49.1 to 51.8 per 1,000 live births.",
         "Facilities recorded 54,544 deliveries, 2.4% fewer than in April to June (55,911). That is within their usual "

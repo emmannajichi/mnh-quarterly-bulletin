@@ -366,6 +366,11 @@ body{line-height:1.46}
 .notes li+li{margin-top:1.9mm}
 .gaps{gap:7mm}
 .m>.follow{margin-top:7mm}
+.sec.tight{row-gap:5mm}
+.tight .findings{gap:3.6mm}
+.tight .m>.follow{margin-top:4.5mm}
+.tight .sd>.toc{margin-top:4.5mm}
+.tight .caveats li+li{margin-top:1.2mm}
 .asks{margin-top:1.8mm}
 .asks li{padding:1.3mm 0}
 .gap{padding-top:2mm}

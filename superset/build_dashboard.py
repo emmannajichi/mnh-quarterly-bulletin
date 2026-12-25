@@ -729,6 +729,12 @@ def build() -> None:
         "- Levels differ in how sick their newborns are: compare a level with itself over time, and a "
         "facility with others of its level."
     )
+    caveats = facts.get("before you use these figures", [])
+    reading_rows = 31
+    if caveats:
+        # These are the warnings on the bulletin's first page, word for word. A figure copied from here needs them too.
+        reading += "\n\n**Before you use these figures**\n\n" + "\n".join(f"- {c}" for c in caveats)
+        reading_rows += 6 + sum(note_height(c, 12) - 4 for c in caveats)
     quality = (
         f"**For the team that compiles the bulletin. Prototype built from {built}.**\n\n"
         "What the checks found in the files, the months held back and why, the names shown differently from "
@@ -740,7 +746,7 @@ def build() -> None:
 
     layout = Layout(DASHBOARD_TITLE)
     page1 = layout.tab("quarter", "This quarter")
-    layout.row(page1, (reading, 12, 31))
+    layout.row(page1, (reading, 12, reading_rows))
     layout.row(page1, (slices["deliveries"], 4, 26), (slices["deaths"], 4, 26), (slices["stillbirths"], 4, 26))
     layout.row(page1, (slices["rates"], 12, 46))
     layout.row(page1, (slices["by_level"], 6, 60), (slices["top"], 6, 60))

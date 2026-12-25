@@ -56,10 +56,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = pipeline.run(raw_dir, args.months)
         # I make the page before I write anything. If it fails, the last issue's page and tables stay together.
         html = bulletin.render(result)
+        # The dashboard shows the same warnings as the bulletin's first page, so they travel with the facts.
+        result.facts["before you use these figures"] = bulletin.Bulletin(result).caveats()
     except pipeline.NoBulletinError as err:
-        # The files were checked but can't make a bulletin, so I write what the checks found and stop.
+        # The files were checked but can't make a bulletin. I write what the checks found into a folder of its own,
+        # leave the last issue as it was, and stop.
         pipeline.write_checks(err, args.out)
-        print(f"Stopped: {err}\nWhat the checks found is in {args.out / 'tables'}.", file=sys.stderr)
+        print(f"Stopped: {err}\nWhat the checks found is in {args.out / pipeline.STOPPED}.", file=sys.stderr)
         return 2
     except (MissingFileError, ValueError) as err:
         # A file is missing or can't be read, or a column has changed, so I say which and stop.

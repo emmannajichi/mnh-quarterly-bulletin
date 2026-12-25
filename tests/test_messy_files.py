@@ -1,8 +1,8 @@
 """These tests give a run the kinds of files a ministry could really send.
 
 Each one began as a file that went wrong: it crashed the run, gave a message nobody could act on, or changed a
-figure without a word on the page. A run now has two honest ways out. It stops and says what to put right, or it
-carries on and says on the first page what it left out.
+figure without a word on the page. For every file here, the run either stops and says what to put right, or carries
+on and says on the first page what it left out. A file that isn't here may still surprise it.
 """
 
 from __future__ import annotations
@@ -60,7 +60,10 @@ def test_a_blank_cell_is_named_on_the_first_page(folder: Path):
     asked = run.tables["query_list"].set_index(["facility_id", "reporting_month"])
     assert "birth_weight_less_2500g: not a whole number" in asked.loc[("HUY004", "2024-08"), "problems"]
     assert "1 report in April to June and July to September 2024 is held back under query" in words
-    assert "the totals for 1 facility are too low." in words
+    # The hospital is left out of both quarters, so its missing report can't look like a fall in births.
+    assert "So 1 facility (HUY004) is left out of both quarters, to compare like with like." in words
+    table = run.tables["deliveries"].set_index("tier").loc["All tiers"]
+    assert table["2024 Q3"] == table["2024 Q2"] == 1716 - 456
 
 
 @pytest.mark.parametrize(
@@ -82,10 +85,11 @@ def test_no_row_leaves_the_figures_unseen(folder: Path, column: str, value: str)
             row[column] = value
 
     run, words = page_of(edit(folder, "clinical_neonatal", spoil))
-    gone = len(whole) - len(run.tables["facility_months"])
-    assert gone == len(run.tables["held_in_clean_months"]) == 4
+    # Each of the two facilities has six months in these quarters, and all of them leave the comparison.
+    assert len(whole) - len(run.tables["facility_months"]) == 12
+    assert len(run.tables["held_in_clean_months"]) == 4
     assert "4 reports in April to June and July to September 2024 are held back under query" in words
-    assert "the totals for 2 facilities are too low." in words
+    assert "So 2 facilities (GAS001, RUB006) are left out of both quarters" in words
 
 
 def test_a_level_nobody_can_read_still_counts(folder: Path):
@@ -114,6 +118,45 @@ def test_an_id_that_stands_in_for_another_is_not_a_full_month(folder: Path):
     run, words = page_of(edit(folder, "clinical_neonatal", stranger))
     assert "2024-10" not in run.facts["usable months"]
     assert "not every facility reported in October" in words
+    why = run.tables["withheld_months"].set_index("month").loc["2024-10", "why"]
+    assert why == "1 facility didn't report (GAS001); 1 ID not in facilities.csv reported ('XYZ999')"
+
+
+def test_a_report_from_nobody_does_not_take_the_month_from_everybody(folder: Path):
+    """A row with an unknown ID, on top of a full month, is held back on its own."""
+    lines = raw_text(folder, "clinical_neonatal").splitlines()
+    extra = next(r for r in lines if r.startswith("GAS001,2024-08")).replace("GAS001", "XYZ999")
+    (folder / "clinical_neonatal.csv").write_text("\n".join([*lines, extra]) + "\n", encoding="utf-8")
+    run, words = page_of(folder)
+    assert "2024-08" in run.facts["usable months"] and run.tables["deliveries"].iloc[-1]["2024 Q3"] == 1716
+    assert "1 report in April to June and July to September 2024 is held back under query." in words
+
+
+def test_a_mistyped_year_does_not_stretch_the_file(folder: Path):
+    """One date typed as 2042 used to list two hundred missing months on the first page."""
+
+    def typo(row: dict[str, str]) -> None:
+        if row["facility_id"] == "GAS001" and row["reporting_month"] == "2024-10":
+            row["reporting_month"] = "2042-10"
+
+    run, words = page_of(edit(folder, "clinical_neonatal", typo))
+    assert "2042" not in words and len(run.tables["withheld_months"]) == 3
+    october = (
+        run.tables["query_list"].set_index(["facility_id", "reporting_month"]).loc[("GAS001", "2024-10"), "problems"]
+    )
+    assert october.startswith("no report for this month; line ") and october.endswith('has the month "2042-10"')
+
+
+def test_a_month_nobody_can_read_is_not_called_a_missing_report(folder: Path):
+    def excel(row: dict[str, str]) -> None:
+        if row["facility_id"] == "GAS001" and row["reporting_month"] == "2024-11":
+            row["reporting_month"] = "Nov-24"
+
+    run, _ = page_of(edit(folder, "clinical_neonatal", excel))
+    november = (
+        run.tables["query_list"].set_index(["facility_id", "reporting_month"]).loc[("GAS001", "2024-11"), "problems"]
+    )
+    assert 'has the month "Nov-24"' in november
 
 
 def test_a_row_held_back_is_never_also_kept_in(folder: Path):
@@ -150,6 +193,16 @@ def test_a_blank_point_does_not_pass_everyone(folder: Path):
     run, _ = page_of(edit(folder, "facilities", blank))
     after = {f.id: f for f in run.findings}["C14"]
     assert "nan" not in after.result and after.checked == before.checked
+    inside = {f.id: f for f in run.findings}["C12"]
+    assert "inf" not in inside.result and inside.result.endswith("1 has no point that can be read.")
+
+
+def test_a_column_no_figure_uses_never_stops_the_bulletin(folder: Path):
+    def spoil(row: dict[str, str]) -> None:
+        row["referral_feedback_rate"] = "about half"
+
+    run, _ = page_of(edit(folder, "operations", spoil))
+    assert {f.id: f for f in run.findings}["C08"].failed == 6
 
 
 def test_names_in_capitals_or_british_spelling_agree_with_their_level(folder: Path):
@@ -219,6 +272,8 @@ def test_blank_rows_are_dropped_and_the_line_numbers_stay_right(folder: Path):
     assert len(frame) == 6
     for line, fid in frame["facility_id"].items():
         assert spaced[int(str(line)) - 1].startswith(fid)
+    run, _ = page_of(folder)
+    assert run.facts["facilities"] == 6
 
 
 # These files stop the run, and the message has to say which file, where, and what to do.
@@ -284,7 +339,7 @@ def test_a_facility_listed_twice_stops_the_run_and_keeps_the_checks(folder: Path
     (folder / "facilities.csv").write_text("\n".join([*lines, lines[1]]) + "\n", encoding="utf-8")
     said = stop(folder, tmp_path / "out", capsys)
     assert "facilities.csv lists GAS001 more than once (lines 2 and 8). Keep the right one." in said
-    checks = pd.read_csv(tmp_path / "out" / "tables" / "checks.csv").set_index("check")
+    checks = pd.read_csv(tmp_path / "out" / "stopped" / "checks.csv").set_index("check")
     assert checks.loc["C02", "failed"] == 2
 
 
@@ -294,8 +349,29 @@ def test_when_no_quarter_can_be_reported_the_missing_report_is_named(folder: Pat
     (folder / "clinical_neonatal.csv").write_text("\n".join(kept) + "\n", encoding="utf-8")
     said = stop(folder, tmp_path / "out", capsys)
     assert "2024-08: 1 facility didn't report (MUS005)" in said and "What the checks found is in" in said
-    written = {p.stem for p in (tmp_path / "out" / "tables").glob("*.csv")}
-    assert written == {"checks", "annex", "query_list", "withheld_months"}
+    assert {p.stem for p in (tmp_path / "out" / "stopped").glob("*.csv")} == set(pipeline.STOPPED_TABLES)
+
+
+def test_a_stopped_run_leaves_the_last_issue_alone_and_the_next_one_clears_up(folder: Path, tmp_path: Path):
+    out, good = tmp_path / "out", made_up.write(tmp_path / "good")
+    assert cli.main(["run", "--data", str(good), "--out", str(out)]) == 0
+    before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    kept = [r for r in raw_text(folder, "clinical_neonatal").splitlines() if not r.startswith("MUS005,2024-08")]
+    (folder / "clinical_neonatal.csv").write_text("\n".join(kept) + "\n", encoding="utf-8")
+    assert cli.main(["run", "--data", str(folder), "--out", str(out)]) == 2
+    after = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    assert {p: b for p, b in after.items() if p.parts[0] != "stopped"} == before and len(after) == len(before) + 4
+    assert cli.main(["run", "--data", str(good), "--out", str(out)]) == 0
+    assert not (out / "stopped").exists()
+
+
+def test_no_completeness_score_still_says_what_the_checks_found(folder: Path, tmp_path: Path, capsys):
+    def blank(row: dict[str, str]) -> None:
+        row["hmis_reporting_completeness"] = ""
+
+    said = stop(edit(folder, "governance", blank), tmp_path / "out", capsys)
+    assert "governance.csv has no completeness score that can be read" in said
+    assert (tmp_path / "out" / "stopped" / "checks.csv").exists()
 
 
 def test_a_page_that_fails_leaves_the_last_issue_alone(folder: Path, tmp_path: Path, monkeypatch, capsys):

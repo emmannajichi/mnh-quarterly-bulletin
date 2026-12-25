@@ -9,6 +9,8 @@ rule (live births plus stillbirths must equal deliveries), or when breaking it
 changes a bulletin number. It is soft when the data looks wrong, or needs a
 definition before I can trust it, but isn't impossible.
 
+The checks are numbered C01 to C26, and the lists in output/tables use the numbers.
+
 These checks never fix anything. Finding a problem and deciding what the
 bulletin does about it are separate steps: the second lives in prepare.py.
 """
@@ -25,9 +27,9 @@ import pandas as pd
 
 from . import borders, labels
 from . import reference as ref
-from .parse import Data
+from .parse import Data, months_covered
 from .schema import SNAPSHOT_TABLES
-from .sources import matches_sample, path_of
+from .sources import matches_sample, read_with_defaults
 
 ROW_COLUMNS = ["table", "line", "facility_id", "reporting_month", "detail"]
 
@@ -40,8 +42,8 @@ class Finding:
     id: str
     title: str
     rule: str
-    # Severity is "hard" or "soft". A hard failure holds the row back from the figures. A soft one leaves it in and
-    # lists it as a question for the district.
+    # Severity is "hard" or "soft", as the top of this file explains. What the bulletin does about a failure depends on
+    # the file too: only rows of the monthly file are ever held back (prepare.treatment).
     severity: str
     table: str
     checked: int
@@ -272,10 +274,15 @@ def check_no_missing_months(data: Data) -> Finding:
     have a report for every month. A missing month makes its quarter look
     smaller than it was, which fakes a fall."""
     c = data.typed["clinical_neonatal"]
-    span = pd.period_range(c["reporting_month"].min(), c["reporting_month"].max(), freq="M")
+    span = months_covered(data)
     facilities = sorted(data.typed["facilities"]["facility_id"])
     present = set(zip(c["facility_id"], c["reporting_month"], strict=True))
     missing = [(fid, m) for fid, m in product(facilities, span) if (fid, m) not in present]
+    # A report whose month can't be right looks missing from the month it belongs to. Saying where it is saves
+    # somebody a phone call.
+    written = data.raw["clinical_neonatal"]["reporting_month"].to_dict()
+    lost = c[~c["reporting_month"].isin(span)]
+    astray = {str(fid): f'; line {line} has the month "{written[line]}"' for line, fid in lost["facility_id"].items()}
     rows = pd.DataFrame(
         [
             {
@@ -283,7 +290,7 @@ def check_no_missing_months(data: Data) -> Finding:
                 "line": None,
                 "facility_id": fid,
                 "reporting_month": str(m),
-                "detail": "no report for this month",
+                "detail": "no report for this month" + astray.get(fid, ""),
             }
             for fid, m in missing
         ],
@@ -311,9 +318,10 @@ def check_cells_parse(data: Data) -> Finding:
     """C08. Every cell fits its column's kind (schema.py) once '%' and 'Never'
     are handled, and no cell is blank. parse.py did the work; this reports it.
 
-    I look up the facility and the month of each bad cell, so that a row held back for
-    one blank cell is named in the query list and counted on the bulletin's front page.
-    An earlier version left them out, and a blank cell moved the headline unseen."""
+    I look up the facility and the month of each bad cell, so that a row held back for one
+    blank cell is named in the query list and counted on the bulletin's front page. An earlier
+    version left them out, and a blank cell moved the headline unseen. When the bad cell is the
+    month itself, the report is missing from its month, and C07 says which line it is on."""
     cells = sum(frame.size for frame in data.raw.values())
     problems = data.problems
     named = [
@@ -335,14 +343,14 @@ def check_cells_parse(data: Data) -> Finding:
 
 
 def check_pandas_defaults_keep_answers(data: Data, raw_dir: Path) -> Finding:
-    """C09. A trap for whoever builds the pipeline next: read with pandas'
+    """C09. This is a trap for whoever builds the pipeline next. Read with pandas'
     defaults, some real answers turn into missing values. I compare a default
     read with my text read, cell by cell. In the sample, 63 'None' answers
     for night-shift cover would vanish this way."""
     rows, checked = [], 0
     for table in data.raw:
-        default = pd.read_csv(path_of(table, raw_dir))
         text = data.raw[table]
+        default = read_with_defaults(table, raw_dir).reindex(index=text.index, columns=text.columns)
         checked += text.size
         lost = default.isna().to_numpy() & text.ne("").to_numpy()
         for j, column in enumerate(text.columns):
@@ -421,12 +429,21 @@ def check_district_in_province(data: Data) -> Finding:
     )
 
 
+def with_points(data: Data) -> tuple[pd.DataFrame, str]:
+    """Return the facilities whose GPS point can be read, and a sentence about the others."""
+    f = data.typed["facilities"]
+    ok = f["gps_lat"].notna() & f["gps_lon"].notna()
+    without = int((~ok).sum())
+    return f[ok], f" {without} {'has' if without == 1 else 'have'} no point that can be read." if without else ""
+
+
 def check_gps_inside_rwanda(data: Data) -> Finding:
     """C12. A Rwandan facility stands in Rwanda, so its point has to lie inside
     the country's border, give or take the kilometre the border itself is good
     to (borders.py). Passing proves less than it sounds: the point can still be
-    in the wrong place, which is what the next two checks look at."""
-    f = data.typed["facilities"]
+    in the wrong place, which is what the next two checks look at. A facility with
+    no readable point isn't judged, and the result says how many there are."""
+    f, no_point = with_points(data)
     km = pd.Series(
         [borders.km_outside(float(lat), float(lon)) for lat, lon in zip(f["gps_lat"], f["gps_lon"], strict=True)],
         index=f.index,
@@ -441,9 +458,9 @@ def check_gps_inside_rwanda(data: Data) -> Finding:
         "facilities",
         len(f),
         int(bad.sum()),
-        f"{int(bad.sum())} of {len(f)} are outside the country, by up to {km.max():.0f} km."
+        f"{int(bad.sum())} of {len(f)} are outside the country, by up to {km.max():.0f} km." + no_point
         if bad.any()
-        else "All inside.",
+        else "All inside." + no_point,
         _rows("facilities", f[bad], km[bad].map(lambda d: f"{d:.0f} km outside Rwanda")),
     )
 
@@ -452,7 +469,7 @@ def check_gps_in_own_province(data: Data) -> Finding:
     """C13. A facility's point should fall in the province it is filed under.
     I only ask this of the points inside Rwanda, so that no facility is counted
     against both rules."""
-    f = data.typed["facilities"]
+    f, _ = with_points(data)
     at = pd.Series(
         [borders.province_at(float(lat), float(lon)) for lat, lon in zip(f["gps_lat"], f["gps_lon"], strict=True)],
         index=f.index,
@@ -490,8 +507,7 @@ def check_gps_clusters_by_district(data: Data) -> Finding:
     district should be much closer than two in different districts. I flag a facility whose median
     distance to its own district's facilities is no smaller than its median distance to everyone
     else's. A facility with no readable point is left out, so that it can't spoil the medians."""
-    f = data.typed["facilities"]
-    f = f[f["gps_lat"].notna() & f["gps_lon"].notna()]
+    f, _ = with_points(data)
     lat, lon = f["gps_lat"].to_numpy(), f["gps_lon"].to_numpy()
     km = haversine_km(lat[:, None], lon[:, None], lat[None, :], lon[None, :])
     district = f["district"].to_numpy(dtype=object)

@@ -38,6 +38,9 @@ def test_the_slip_is_seen_when_nearly_every_facility_follows_it():
     rows, _ = clinical(SLIPPED, TEN)
     one_lost = rows.drop(rows.index[10])
     assert labels.slipped(one_lost) and len(labels.followers(one_lost)) == 9
+    # Nobody can say which month each of its other reports belongs to, so reading in order stops and names it.
+    with pytest.raises(ValueError, match="30-day steps: GAS001"):
+        labels.in_order(one_lost)
     # With two in ten off the pattern, the export probably isn't the cause.
     two_lost = one_lost.drop(rows.index[22])
     assert not labels.slipped(two_lost)
