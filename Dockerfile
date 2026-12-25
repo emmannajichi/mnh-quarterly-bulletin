@@ -1,5 +1,5 @@
-# The pipeline's image: Python, the locked dependencies and the package. No data:
-# the exports are mounted at run time, so they never end up inside an image.
+# This is the pipeline's image. It holds Python, the locked dependencies and the package, and no
+# data. The exports are mounted at run time, so they never end up inside an image.
 FROM python:3.14-slim
 
 # I install uv from PyPI, pinned, so the build needs only Docker Hub and PyPI.
@@ -12,7 +12,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
-# Dependencies first: editing the code or the README then doesn't download them again.
+# I install the dependencies before I copy the code, so editing the code or the README doesn't download them again.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY README.md ./

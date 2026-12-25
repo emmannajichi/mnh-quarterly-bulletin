@@ -1,4 +1,4 @@
-"""Read-only access to the five exports, and a record of exactly which bytes a run read.
+"""This module reads the five exports without ever changing them, and records exactly which bytes a run read.
 
 The pipeline never writes to the input folder. That folder is the record of what
 the HMIS team exported; every fix happens downstream, in code, where it's visible.
@@ -21,7 +21,7 @@ import pandas as pd
 DATA_DIR_ENV = "MNH_DATA_DIR"
 DEFAULT_DATA_DIR = Path("data")
 
-# The five files of the sample, as downloaded on Wed 16 Dec 2026.
+# These are the SHA-256 hashes of the sample's five files, as I downloaded them on Wed 16 Dec 2026.
 SAMPLE_SHA256: dict[str, str] = {
     "clinical_neonatal": "5e616b6ed642fcfa48ac214700278173b73650db5ddb96925cebf7b40790a357",
     "facilities": "b43d20bd4eb011c0fd75d3b5700f58234ecee5eaba7fe4ebe2fb99ca26f31179",
@@ -37,7 +37,7 @@ class MissingFileError(FileNotFoundError):
 
 
 def data_dir(explicit: str | Path | None = None) -> Path:
-    """The folder to read: the one given, else $MNH_DATA_DIR, else ./data."""
+    """Choose the folder to read: the one given, else $MNH_DATA_DIR, else ./data."""
     if explicit is not None:
         return Path(explicit)
     from_env = os.environ.get(DATA_DIR_ENV)
@@ -57,7 +57,7 @@ def sha256_of(path: Path) -> str:
 
 
 def fingerprint(raw_dir: Path) -> dict[str, str]:
-    """Each table's SHA-256, or stop if any file is missing.
+    """Return each table's SHA-256, and stop if any file is missing.
 
     I stop rather than warn: a bulletin built on four of the five files would be
     wrong without saying so, and a warning scrolls past where a stopped run gets read.
@@ -69,7 +69,7 @@ def fingerprint(raw_dir: Path) -> dict[str, str]:
 
 
 def matches_sample(hashes: dict[str, str]) -> dict[str, bool]:
-    """For each table, whether the file is byte for byte the sample of 16 Dec 2026."""
+    """Say for each table whether its file is byte for byte the sample of 16 Dec 2026."""
     return {table: SAMPLE_SHA256.get(table) == digest for table, digest in hashes.items()}
 
 
@@ -82,9 +82,9 @@ def read_raw(table: str, raw_dir: Path) -> pd.DataFrame:
     63 facilities. I'd rather see the raw text and convert each column
     deliberately, in parse.py, than let a library decide for me.
 
-    The index is the row's line number in the file (the header is line 1), so
-    any flagged row can be found in Excel or a text editor. These files have no
-    quoted fields, so a line is always a row.
+    The index is the row's line number in the file (the header is line 1), so any flagged row can be
+    found in Excel or a text editor. Assumption: no field holds a line break, so a line is always a
+    row. That is true of the sample's files.
     """
     frame = pd.read_csv(
         path_of(table, raw_dir),

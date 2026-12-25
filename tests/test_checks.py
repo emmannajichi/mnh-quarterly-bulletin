@@ -3,7 +3,7 @@
 from mnh_bulletin import borders, checks, sources
 from tests.helpers import clinical_row, data_of, facility
 
-# ---------------------------------------------------------------- keys and months
+# These tests plant errors in the files' keys and months.
 
 
 def test_a_facility_month_reported_twice_is_flagged():
@@ -42,7 +42,7 @@ def test_a_shared_prefix_is_flagged():
     assert set(finding.rows["facility_id"]) == {"NYA001", "NYA002"}
 
 
-# -------------------------------------------------------------------- places
+# These tests plant errors in districts, provinces and GPS points.
 
 
 def test_an_unknown_district_is_flagged():
@@ -69,9 +69,11 @@ def test_a_point_outside_rwanda_is_flagged():
 def test_a_point_in_another_province_is_flagged():
     data = data_of(
         facilities=[
-            facility(lat=-1.9525, lon=30.115),  # the middle of Kigali
-            facility("GAS002", lat=-2.596, lon=29.739),  # Huye, filed under Kigali
-            facility("GAS003", lat=-0.5, lon=30.0),  # abroad: the check before this one has it
+            facility(lat=-1.9525, lon=30.115),  # This point is in the middle of Kigali.
+            facility(
+                "GAS002", lat=-2.596, lon=29.739
+            ),  # This point is in Huye, but the facility is filed under Kigali.
+            facility("GAS003", lat=-0.5, lon=30.0),  # This point is abroad, so the check before this one reports it.
         ]
     )
     finding = checks.check_gps_in_own_province(data)
@@ -81,12 +83,13 @@ def test_a_point_in_another_province_is_flagged():
 
 def test_the_provinces_are_where_their_towns_are():
     # Town centres, in degrees: a wrong or swapped outline would move at least one of them.
+    # Each point is in a town whose province I know: Kigali, Rwamagana, Musanze, Huye and Karongi, in that order.
     towns = {
         "City of Kigali": (-1.944, 30.062),
-        "Eastern": (-1.949, 30.435),  # Rwamagana
-        "Northern": (-1.499, 29.635),  # Musanze
-        "Southern": (-2.596, 29.739),  # Huye
-        "Western": (-2.060, 29.348),  # Karongi
+        "Eastern": (-1.949, 30.435),
+        "Northern": (-1.499, 29.635),
+        "Southern": (-2.596, 29.739),
+        "Western": (-2.060, 29.348),
     }
     assert {name: borders.province_at(*point) for name, point in towns.items()} == {name: name for name in towns}
 
@@ -96,7 +99,7 @@ def test_distance_is_right_on_a_known_pair():
     assert abs(checks.haversine_km(-1.0, 30.0, -2.0, 30.0) - 111.2) < 0.5
 
 
-# -------------------------------------------------------------- names and tiers
+# These tests plant names that disagree with their level.
 
 
 def test_a_health_center_name_at_a_referral_tier_is_flagged():
@@ -112,7 +115,7 @@ def test_a_health_center_name_at_a_referral_tier_is_flagged():
     assert finding.rows["facility_id"].tolist() == ["GAS002"]
 
 
-# ------------------------------------------------------------------ arithmetic
+# These tests plant counts that don't add up.
 
 
 def test_births_that_dont_add_up_are_flagged():
@@ -157,7 +160,7 @@ def test_a_clean_clinical_row_passes_every_arithmetic_rule():
         assert check(data).passed
 
 
-# -------------------------------------------------------------- snapshot logic
+# These tests plant answers that contradict each other in the files with one row for each facility.
 
 
 def test_nicu_yes_without_beds_is_flagged():
@@ -205,7 +208,7 @@ def test_an_outlier_month_is_flagged():
     assert finding.rows["reporting_month"].tolist() == ["2024-12"]
 
 
-# ------------------------------------------------------------ the pandas trap
+# This part shows what a default pandas read would lose.
 
 
 def test_a_default_pandas_read_loses_the_word_none(tmp_path):
@@ -220,7 +223,7 @@ def test_a_default_pandas_read_loses_the_word_none(tmp_path):
     assert finding.rows["facility_id"].tolist() == ["GAS001"]
 
 
-# ------------------------------------------- the checks that had no planted error
+# These tests plant an error for each check that the tests above leave out.
 
 
 def test_inputs_are_recorded_and_compared_with_the_sample():
@@ -272,7 +275,7 @@ def test_a_cell_that_breaks_its_columns_rule_is_flagged():
 
 
 def gasabo_and_huye(gas003_at: tuple[float, float]):
-    """Three facilities around Kigali and three in Huye, about 80 km south-west."""
+    """Make three facilities around Kigali and three in Huye, about 80 km south-west."""
     lat, lon = gas003_at
     huye = {"district": "Huye", "province": "Southern"}
     return data_of(
@@ -343,7 +346,7 @@ def test_stockouts_longer_than_a_month_are_flagged():
 
 
 def test_a_staffing_ratio_that_rebuilds_passes_and_one_that_doesnt_is_flagged():
-    # 10 nurses and 10 midwives over 2 months of 100 deliveries: 20 / 200 = 0.1.
+    # With 10 nurses and 10 midwives over two months of 100 deliveries, the ratio is 20 / 200 = 0.1.
     staff = {"total_nurses": 10, "midwives": 10}
     data = data_of(
         healthcare_workers=[

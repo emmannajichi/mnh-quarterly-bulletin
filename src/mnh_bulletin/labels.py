@@ -32,13 +32,13 @@ READING_COLUMNS = ["reading", "quarter", "months", "deliveries", "newborn deaths
 
 
 def stepped_months(first: pd.Period, n: int) -> list[pd.Period]:
-    """The months of n dates, 30 days apart, counted from the first day of a month."""
+    """Return the months of n dates, 30 days apart, counted from the first day of a month."""
     start = first.start_time
     return [pd.Period(start + pd.Timedelta(days=STEP_DAYS * k), freq="M") for k in range(n)]
 
 
 def slipped(clinical: pd.DataFrame) -> bool:
-    """True when every facility's months, in file order, are 30-day steps.
+    """Say whether every facility's months, in file order, are 30-day steps.
 
     Over a few months 30-day steps and the calendar can agree. Then there is
     nothing to explain, so that doesn't count as a slip."""
@@ -53,7 +53,7 @@ def slipped(clinical: pd.DataFrame) -> bool:
 
 
 def in_order(clinical: pd.DataFrame) -> pd.DataFrame:
-    """The same rows, with each facility's months read as consecutive ones.
+    """Return the same rows, with each facility's months read as consecutive ones.
 
     I refuse to do this when the labels don't follow the 30-day pattern: then
     file order says nothing about months, and relabelling would invent them."""
@@ -66,7 +66,7 @@ def in_order(clinical: pd.DataFrame) -> pd.DataFrame:
 
 
 def readings(clinical: pd.DataFrame) -> pd.DataFrame:
-    """Each quarter's main figures under both readings, when the labels look slipped.
+    """Compute each quarter's main figures under both readings, when the labels look slipped.
 
     This is how I judge what the question is worth: if both readings told a
     different story about the quarter, I wouldn't publish either."""

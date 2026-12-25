@@ -27,13 +27,15 @@ PROBLEM_COLUMNS = ["table", "line", "column", "value", "problem"]
 
 @dataclass
 class Parsed:
-    data: pd.DataFrame  # typed values; the index is the line number in the raw file
-    problems: pd.DataFrame  # one row per cell that broke its column's rule
+    # The typed values keep each row's line number in the raw file as their index, so a problem can be traced back.
+    data: pd.DataFrame
+    # The problems have one row for each cell that broke its column's rule.
+    problems: pd.DataFrame
 
 
 @dataclass
 class Data:
-    """Everything the checks need: the raw text, the typed values, the problems."""
+    """This holds everything the checks need: the raw text, the typed values and the problems."""
 
     raw: dict[str, pd.DataFrame]
     typed: dict[str, pd.DataFrame]
@@ -41,7 +43,7 @@ class Data:
 
 
 def to_month(text: pd.Series) -> pd.Series:
-    """YYYY-MM text to a monthly period; anything else becomes NaT."""
+    """Turn YYYY-MM text into a monthly period. Anything else becomes NaT, which is pandas' missing date."""
     return pd.Series(pd.PeriodIndex(text, freq="M"), index=text.index)
 
 
@@ -62,9 +64,8 @@ def parse_column(raw: pd.Series, col: Column) -> tuple[dict[str, pd.Series], pd.
         return {col.name: decimal}, ~ok, "not a number"
 
     if kind == "percent":
-        # Stored as text like "63%" (seven columns do this). I keep the number on a 0 to 100
-        # scale, not 0 to 1, because that's how every reader of the bulletin
-        # will say it out loud.
+        # Seven columns store a percentage as text, like "63%". I keep the number on a 0 to 100
+        # scale, not 0 to 1, because that's how every reader of the bulletin will say it out loud.
         number = pd.to_numeric(text.str.extract(rf"^{PERCENT}$", expand=False), errors="coerce")
         ok = number.between(0, 100)
         return {col.name: number.where(ok)}, ~ok, "not a percentage from 0% to 100%"
@@ -91,8 +92,8 @@ def parse_column(raw: pd.Series, col: Column) -> tuple[dict[str, pd.Series], pd.
         )
         return {col.name: answers}, ~ok, "not one of: " + ", ".join(col.allowed)
 
-    # id, place and text stay text. The only rule here is "not blank"; the
-    # real tests (ID format, official district names) are checks in checks.py.
+    # IDs, places and free text stay as they are, and the only rule here is that they can't be blank. The real
+    # tests, such as the ID's format and the official district names, are in checks.py.
     ok = text.ne("")
     return {col.name: text}, ~ok, "blank"
 

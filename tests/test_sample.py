@@ -1,9 +1,7 @@
-"""The sample's findings, pinned.
-
-My write-up and the bulletin quote these numbers. If a code change moves
-one of them, this file fails, and whatever quotes it has to be checked before
-anything else. That's the point: a number in the submission should
-never change without someone noticing.
+"""These tests pin the sample's findings. My write-up and the bulletin quote these numbers. If a
+code change moves one of them, this file fails, and whatever quotes it has to be checked before
+anything else. That's the point: a number in the submission should never change without someone
+noticing.
 
 Every test here needs the sample's five files, so CI skips them (conftest.py).
 """
@@ -40,22 +38,22 @@ def test_hard_flags(findings):
 
 
 def test_duplicates_and_missing_months(findings):
-    assert findings["C06"].failed == 468  # 234 facility-months, twice each
-    assert findings["C07"].failed == 117  # every facility's February
+    assert findings["C06"].failed == 468  # That is 234 facility-months, each filed twice.
+    assert findings["C07"].failed == 117  # Every facility's February is missing.
     assert set(findings["C07"].rows["reporting_month"]) == {"2024-02"}
 
 
 def test_places(findings):
     assert findings["C10"].passed and findings["C11"].passed
-    assert findings["C12"].failed == 57  # GPS points outside Rwanda
-    assert findings["C13"].failed == 46 and findings["C13"].checked == 60  # in another province
+    assert findings["C12"].failed == 57  # These GPS points fall outside Rwanda.
+    assert findings["C13"].failed == 46 and findings["C13"].checked == 60  # These fall in another province.
 
 
 def test_names_and_snapshots(findings):
-    assert findings["C15"].failed == 62  # names that contradict their tier
-    assert findings["C09"].failed == 63  # "None" answers a default read loses
-    assert findings["C22"].failed == 36  # "Never" trained, yet with trained nurses
-    assert findings["C24"].failed == 11  # more stockout days than a month has
+    assert findings["C15"].failed == 62  # These names contradict their level.
+    assert findings["C09"].failed == 63  # A default read would lose these "None" answers.
+    assert findings["C22"].failed == 36  # These say "Never" trained, yet count trained nurses.
+    assert findings["C24"].failed == 11  # These report more stockout days than a month has.
 
 
 def test_every_check_runs_on_the_sample(findings):
@@ -65,7 +63,7 @@ def test_every_check_runs_on_the_sample(findings):
 
 def test_what_the_bulletin_holds_back(run):
     held = run.tables["query_list"]
-    assert len(held) == 351  # 117 x January, February, March
+    assert len(held) == 351  # That is January, February and March for 117 facilities.
     assert set(held["reporting_month"]) == {"2024-01", "2024-02", "2024-03"}
     assert run.facts["held back rows"] == 468
     months = run.tables["withheld_months"].set_index("month")
@@ -84,7 +82,9 @@ def test_what_the_bulletin_repairs_and_flags(run):
 def test_the_run_reports_the_quarter_it_computed(run):
     assert (run.quarter, run.previous) == ("2024 Q3", "2024 Q2")
     assert run.facts["usable months"][0] == "2024-04" and run.facts["usable months"][-1] == "2024-11"
-    assert run.facts["deaths dispersion"]["dispersion"] == 0.26  # far below 1: less spread than chance
+    assert (
+        run.facts["deaths dispersion"]["dispersion"] == 0.26
+    )  # It is far below 1: the rates spread less than chance would spread them.
 
 
 def test_the_months_look_slipped_and_both_readings_agree_on_the_quarter(sample_data, sample_dir):

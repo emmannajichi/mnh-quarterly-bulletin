@@ -1,4 +1,5 @@
-"""The input files: found or the run stops, fingerprinted, and read without guessing."""
+"""These tests cover the input files: they are found or the run stops, they are fingerprinted, and they are read
+without guessing."""
 
 from pathlib import Path
 

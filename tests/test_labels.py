@@ -1,4 +1,5 @@
-"""Doubled months: filed twice, or labels that slipped by counting 30 days at a time?"""
+"""These tests cover the doubled months: were they filed twice, or did their labels slip by counting 30 days at a
+time?"""
 
 import pandas as pd
 import pytest

@@ -1,5 +1,5 @@
-"""Superset's settings for the dashboard. The image puts /app/pythonpath on
-Python's path, and Superset reads superset_config.py from there.
+"""This file holds Superset's settings for the dashboard. The image puts /app/pythonpath on Python's
+path, and Superset reads superset_config.py from there.
 
 No secrets live here: start.sh hands Superset its secret key, and the compose
 file gives the bulletin database's address.

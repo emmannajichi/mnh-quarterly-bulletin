@@ -1,4 +1,4 @@
-# One command: docker compose up
+# This file runs everything with one command: docker compose up
 #
 # It starts PostgreSQL, runs the pipeline once on the five exports in ./data,
 # loads the three layers (raw, checked, bulletin) and writes the tables and the
@@ -14,10 +14,9 @@ services:
     environment:
       POSTGRES_DB: mnh
       POSTGRES_USER: mnh
-      # For a local demo only. The database opens no port to the host, so only
-      # containers on this network reach it. To change it, set MNH_DB_PASSWORD
-      # before the first start: letters, digits and dashes only, because it also
-      # goes inside a URL.
+      # This password is for a local demo only. The database opens no port to the host, so only
+      # containers on this network reach it. To change it, set MNH_DB_PASSWORD before the first
+      # start: letters, digits and dashes only, because it also goes inside a URL.
       POSTGRES_PASSWORD: ${MNH_DB_PASSWORD:-local-demo-only}
     volumes:
       - db:/var/lib/postgresql/data
@@ -42,8 +41,8 @@ services:
       - ${MNH_DATA_DIR:-./data}:/data:ro
       - ./output:/output
 
-  # The dashboard. It waits for the pipeline to finish, so it is built on the
-  # tables of the run that just finished, never on the last one's.
+  # This service is the dashboard. It waits for the pipeline to finish, so it is built on the tables
+  # of the run that just finished, never on the last one's.
   superset:
     build: ./superset
     depends_on:
@@ -56,7 +55,7 @@ services:
       # change nothing.
       MNH_SUPERSET_DB_URI: postgresql+psycopg2://mnh_reader:${MNH_DB_READER_PASSWORD:-local-demo-only}@db:5432/mnh
       MNH_SUPERSET_ADMIN: admin
-      # For a local demo only, like the database's: Superset listens on this
+      # This password is for a local demo only, like the database's. Superset listens on this
       # computer alone (127.0.0.1). Set MNH_SUPERSET_PASSWORD to change it.
       MNH_SUPERSET_PASSWORD: ${MNH_SUPERSET_PASSWORD:-local-demo-only}
     ports:

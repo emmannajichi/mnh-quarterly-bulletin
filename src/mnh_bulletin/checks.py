@@ -1,14 +1,13 @@
-"""The rules the numbers must obey, and the standard checks I run on every export.
+"""This module holds the rules the numbers must obey, and the standard checks I run on every export.
 
 Each check is a small function that takes the data and returns a Finding: the
 rule in plain words, how many rows it tested, how many broke it, and those
 rows, with their line numbers in the raw file.
 
-Two severities:
-  hard  real data can't break the rule (live births plus stillbirths must
-        equal deliveries), or breaking it changes a bulletin number.
-  soft  the data looks wrong, or needs a definition before I can trust it,
-        but it isn't impossible.
+A failure has one of two severities. It is hard when real data can't break the
+rule (live births plus stillbirths must equal deliveries), or when breaking it
+changes a bulletin number. It is soft when the data looks wrong, or needs a
+definition before I can trust it, but isn't impossible.
 
 These checks never fix anything. Finding a problem and deciding what the
 bulletin does about it are separate steps: the second lives in prepare.py.
@@ -38,7 +37,9 @@ class Finding:
     id: str
     title: str
     rule: str
-    severity: str  # "hard" or "soft"
+    # Severity is "hard" or "soft". A hard failure holds the row back from the figures. A soft one leaves it in and
+    # lists it as a question for the district.
+    severity: str
     table: str
     checked: int
     failed: int
@@ -51,7 +52,7 @@ class Finding:
 
 
 def _rows(table: str, frame: pd.DataFrame, detail: pd.Series | list[str] | str) -> pd.DataFrame:
-    """Failing rows in one shape, whatever the check: table, line, facility, month, detail."""
+    """Put the failing rows in one shape, whatever the check: table, line, facility, month, detail."""
     month = frame["reporting_month"].astype(str) if "reporting_month" in frame else ""
     return pd.DataFrame(
         {
@@ -65,8 +66,8 @@ def _rows(table: str, frame: pd.DataFrame, detail: pd.Series | list[str] | str) 
 
 
 def haversine_km(lat1: Any, lon1: Any, lat2: Any, lon2: Any) -> Any:
-    """Distance along the Earth's surface, in km (mean radius 6,371 km).
-    Takes degrees; works on single numbers or numpy arrays."""
+    """Return the distance along the Earth's surface in km (mean radius 6,371 km). It takes degrees,
+    and works on single numbers or numpy arrays."""
     p1, p2 = np.radians(lat1), np.radians(lat2)
     dlat = p2 - p1
     dlon = np.radians(lon2) - np.radians(lon1)
@@ -74,7 +75,7 @@ def haversine_km(lat1: Any, lon1: Any, lat2: Any, lon2: Any) -> Any:
     return 2 * 6371.0 * np.arcsin(np.sqrt(a))
 
 
-# ---------------------------------------------------------------- files and keys
+# These checks ask whether the right files arrived, and whether their keys pick out one row each.
 
 
 def check_inputs_recorded(hashes: dict[str, str]) -> Finding:
@@ -297,7 +298,7 @@ def check_no_missing_months(data: Data) -> Finding:
     )
 
 
-# ----------------------------------------------------------------------- types
+# These checks ask whether every cell can be read as the type its column promises, and what a careless read loses.
 
 
 def check_cells_parse(data: Data) -> Finding:
@@ -372,7 +373,7 @@ def check_pandas_defaults_keep_answers(data: Data, raw_dir: Path) -> Finding:
     )
 
 
-# ---------------------------------------------------------------------- places
+# These checks ask whether each facility is where the file says: its district, its province and its GPS point.
 
 
 def check_district_names(data: Data) -> Finding:
@@ -483,11 +484,10 @@ def check_gps_in_own_province(data: Data) -> Finding:
 
 
 def check_gps_clusters_by_district(data: Data) -> Finding:
-    """C14. Real facilities in one district sit close together: Rwanda's 30
-    districts share 26,338 km2, under 900 km2 each. So two facilities in
-    the same district should be much closer than two in different districts.
-    I flag a facility whose median distance to its own district's facilities
-    is no smaller than its median distance to everyone else's."""
+    """C14. Assumption: real facilities in one district sit close together, because Rwanda's 30
+    districts share 26,338 km2, under 900 km2 each. So two facilities in the same district should be
+    much closer than two in different districts. I flag a facility whose median distance to its own
+    district's facilities is no smaller than its median distance to everyone else's."""
     f = data.typed["facilities"]
     lat, lon = f["gps_lat"].to_numpy(), f["gps_lon"].to_numpy()
     km = haversine_km(lat[:, None], lon[:, None], lat[None, :], lon[None, :])
@@ -534,16 +534,15 @@ def check_gps_clusters_by_district(data: Data) -> Finding:
     )
 
 
-# -------------------------------------------------------------- names and tiers
+# This check compares the level in a facility's name with the level it is filed under.
 
 
 def check_name_matches_tier(data: Data) -> Finding:
-    """C15. A name with "Hospital" should sit at a hospital tier (District,
-    Provincial or Referral); a "Health Center" at the Health Center tier.
-    The count depends on that rule of mine, so I state the rule wherever I
-    give the count. In the bulletin's top-10
-    table, a conflict shows up as "Nyarugenge Health Center 3" at the top of
-    the country's referral hospitals, and a reader stops trusting the page."""
+    """C15. Assumption: a name with "Hospital" should sit at a hospital tier (District, Provincial
+    or Referral); a "Health Center" at the Health Center tier. The count depends on that rule of
+    mine, so I state the rule wherever I give the count. In the bulletin's top-10 table, a conflict
+    shows up as "Nyarugenge Health Center 3" at the top of the country's referral hospitals, and a
+    reader stops trusting the page."""
     f = data.typed["facilities"]
     name = f["facility_name"]
     tier = f["tier_level"].astype(str)
@@ -568,13 +567,15 @@ def check_name_matches_tier(data: Data) -> Finding:
     )
 
 
-# --------------------------------------------------------- arithmetic (clinical)
+# These checks do the sums on the monthly counts, because the parts of a count should add up to the whole.
 
 
 def check_births_add_up(data: Data) -> Finding:
-    """C16. Every delivery ends in a live birth or a stillbirth, so the two must
-    add up to total_deliveries. If they don't, one of three numbers is wrong,
-    and every rate built on them is too."""
+    """C16. Every delivery ends in a live birth or a stillbirth, so the two must add up to
+    total_deliveries. If they don't, one of three numbers is wrong, and every rate built on them is
+    too. Assumption: total_deliveries counts babies, so twins count twice, because the two sides
+    agree in every row of the sample. If a real export counts mothers instead, this rule has to
+    change first, or it would hold back every month with twins in it."""
     c = data.typed["clinical_neonatal"]
     gap = c["live_births"] + c["stillbirths"] - c["total_deliveries"]
     bad = gap.ne(0)
@@ -646,7 +647,7 @@ def check_no_part_exceeds_whole(data: Data) -> Finding:
     )
 
 
-# ------------------------------------------------------------- snapshot logic
+# These checks look for answers that contradict each other in the files with one row for each facility.
 
 
 def check_nicu_beds_match_nicu(data: Data) -> Finding:
@@ -809,7 +810,8 @@ def check_staffing_ratio_rebuilds(data: Data) -> Finding:
         tries.append((int((rebuilt == given).sum()), f"{s_name} / deliveries ({d_name})", rebuilt))
     tries.sort(key=lambda t: -t[0])
     best_hits, best_name, best = tries[0]
-    by_line = data.typed["healthcare_workers"]  # same rows, indexed by line number
+    # These are the same rows, indexed by their line in the file, so that each mismatch can name its line.
+    by_line = data.typed["healthcare_workers"]
     given_line = by_line["staff_per_delivery_2024"].to_numpy()
     best_line = best.reindex(by_line["facility_id"]).to_numpy()
     bad = given_line != best_line
@@ -834,11 +836,11 @@ def check_staffing_ratio_rebuilds(data: Data) -> Finding:
 
 
 def check_monthly_outliers(data: Data) -> Finding:
-    """C26. A month far from a facility's own usual level is worth a look: a
-    typo, a merged report, or a real event. I measure "far" in robust units
-    (median and median absolute deviation, MAD), so one wild month can't hide
-    itself by dragging the average along. For small counts the MAD can be
-    tiny, so I never let it fall below 1. Above 3.5 robust units I flag it.
+    """C26. A month far from a facility's own usual level is worth a look: a typo, a merged report,
+    or a real event. I measure "far" in robust units (median and median absolute deviation, MAD), so
+    one wild month can't hide itself by dragging the average along. For small counts the MAD can be
+    tiny, so I never let it fall below 1. Above 3.5 robust units I flag it. Assumption: 3.5 is the
+    usual cut-off for this measure (Iglewicz and Hoaglin), and I haven't tuned it to this data.
     Flagged isn't wrong: it's a question for the facility."""
     c = data.typed["clinical_neonatal"]
     measures = {
@@ -887,7 +889,7 @@ def check_monthly_outliers(data: Data) -> Finding:
 
 
 def run_all(data: Data, hashes: dict[str, str], raw_dir: Path) -> list[Finding]:
-    """Every check, in the order the report lists them."""
+    """Run every check, in the order the report lists them."""
     return [
         check_inputs_recorded(hashes),
         check_one_row_per_facility(data),

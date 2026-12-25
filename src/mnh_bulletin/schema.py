@@ -1,30 +1,29 @@
-"""What each column of the five files should hold.
+"""This module says what each column of the five files should hold.
 
 I wrote this before trusting any number in the files. Each column gets a
 kind (which decides how parse.py reads it), a unit, the answers it may
 hold, and my reading of what it means. Where I can't be sure what a
 column means, the meaning says so, and says what is missing.
 
-The same specs feed the generated profile, so the data dictionary and
-the parser can't drift apart.
+The meaning and the unit are for people, and the kind and the answers are for
+the parser. I keep them in one place so that this file is also the project's
+data dictionary, and the two can't drift apart.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-# The kinds I use. Each one has exactly one parsing rule in parse.py.
-KINDS = (
-    "id",  # facility code, the join key
-    "month",  # YYYY-MM
-    "count",  # a whole number, 0 or more
-    "decimal",  # any number
-    "percent",  # text such as "63%", which I turn into 63.0
-    "month_or_never",  # YYYY-MM, or the word "Never", which two columns use instead of a date
-    "category",  # one of a fixed list of answers
-    "place",  # a district or province name, checked against reference.py
-    "text",  # free text (facility names)
-)
+# These are the kinds a column can be, and each has exactly one parsing rule in parse.py:
+# - An id is a facility's code, which joins the five files.
+# - A month is written YYYY-MM. Two columns use the word "Never" where a date is missing, so they have a kind of
+#   their own, month_or_never.
+# - A count is a whole number, zero or more. A decimal is any number.
+# - A percent is text such as "63%", which I turn into 63.0.
+# - A category is one of a fixed list of answers.
+# - A place is a district or a province, and checks.py holds its name against reference.py.
+# - A text is free text, such as a facility's name.
+KINDS = ("id", "month", "count", "decimal", "percent", "month_or_never", "category", "place", "text")
 
 
 @dataclass(frozen=True)
@@ -33,7 +32,8 @@ class Column:
     kind: str
     meaning: str
     unit: str = ""
-    allowed: tuple[str, ...] = ()  # for categories; lowest to highest when ordinal
+    # Only a category lists its allowed answers. When the answers have an order, I list them from lowest to highest.
+    allowed: tuple[str, ...] = ()
     ordinal: bool = False
 
     def __post_init__(self) -> None:
@@ -47,8 +47,8 @@ YES_NO = ("No", "Yes")
 NO_PARTIAL_YES = ("No", "Partial", "Yes")
 
 SCHEMA: dict[str, tuple[Column, ...]] = {
-    # One row per facility per month. The sample breaks this: every facility's January and March
-    # appear twice.
+    # This file should have one row per facility per month. The sample breaks that: every facility's
+    # January and March appear twice.
     "clinical_neonatal": (
         Column("facility_id", "id", "Facility code; joins to facilities.csv"),
         Column("reporting_month", "month", "The month the counts cover"),
@@ -104,7 +104,7 @@ SCHEMA: dict[str, tuple[Column, ...]] = {
         Column("apgar_less_7_at_5min", "count", "Babies scoring under 7 on the Apgar test at 5 minutes", "babies"),
         Column("birth_weight_less_2500g", "count", "Babies born under 2,500 g (low birth weight)", "babies"),
     ),
-    # One row per facility, with no date or period column: a snapshot.
+    # This file has one row per facility and no date or period column, so I read it as a snapshot.
     "facilities": (
         Column("facility_id", "id", "Facility code, unique in each snapshot file"),
         Column(
@@ -153,7 +153,7 @@ SCHEMA: dict[str, tuple[Column, ...]] = {
         Column("electricity_reliable", "category", "Whether mains power is reliable", "", YES_NO, True),
         Column("backup_generator", "category", "Whether there is a backup generator", "", YES_NO, True),
     ),
-    # One row per facility, with no date or period column: a snapshot.
+    # This file has one row per facility and no date or period column, so I read it as a snapshot.
     "governance": (
         Column("facility_id", "id", "Facility code"),
         Column(
@@ -191,7 +191,7 @@ SCHEMA: dict[str, tuple[Column, ...]] = {
         Column("thermal_care_protocol_compliance", "percent", "Compliance with the thermal care protocol", "%"),
         Column("infection_prevention_score", "percent", "Infection prevention score", "%"),
     ),
-    # One row per facility, with no date or period column: a snapshot.
+    # This file has one row per facility and no date or period column, so I read it as a snapshot.
     "healthcare_workers": (
         Column("facility_id", "id", "Facility code"),
         Column("total_nurses", "count", "All nurses (headcount or full-time equivalent: not stated)", "staff"),
@@ -227,7 +227,7 @@ SCHEMA: dict[str, tuple[Column, ...]] = {
             True,
         ),
     ),
-    # One row per facility, with no date or period column: a snapshot.
+    # This file has one row per facility and no date or period column, so I read it as a snapshot.
     "operations": (
         Column("facility_id", "id", "Facility code"),
         Column("avg_referral_time_hrs", "decimal", "Average time to complete a referral", "hours"),
@@ -266,16 +266,5 @@ SCHEMA: dict[str, tuple[Column, ...]] = {
     ),
 }
 
-# The four files with one row per facility and no date.
+# These four files have one row per facility and no date. Assumption: they describe 2024, the clinical file's year.
 SNAPSHOT_TABLES = ("facilities", "governance", "healthcare_workers", "operations")
-
-
-def columns_of(table: str) -> tuple[Column, ...]:
-    return SCHEMA[table]
-
-
-def spec(table: str, column: str) -> Column:
-    for col in SCHEMA[table]:
-        if col.name == column:
-            return col
-    raise KeyError(f"{table}.{column} is not in the schema")

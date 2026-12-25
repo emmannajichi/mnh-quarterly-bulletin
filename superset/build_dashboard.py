@@ -46,12 +46,12 @@ DATABASE_NAME = "MNH bulletin"
 # second run finds the same objects and updates them instead of adding copies.
 NAMESPACE = uuid.UUID("6f1f3c8e-2b7d-4c1e-9a55-0d3e7c2a9b10")
 
-# The bulletin's chart colours (style.py): chart blue marks this quarter, grey
+# These are the bulletin's chart colours (style.py). Chart blue marks this quarter, and grey marks
 # the quarter before. Status is said in words, never by colour.
 THIS_QUARTER, QUARTER_BEFORE = "#0A7DC1", "#8A949C"
 
-# The bulletin's 95% (1.959964, as in metrics.py), so a filtered slice gets
-# the interval the bulletin would give it.
+# This is the value behind the bulletin's 95% limits (1.959964, as in metrics.py), so a filtered
+# slice gets the interval the bulletin would give it.
 Z95 = 1.959964
 
 MONTH_NAMES = [
@@ -69,8 +69,8 @@ MONTH_NAMES = [
     "December",
 ]
 
-# The bulletin's names for the five causes (metrics.py). The build stops if
-# they stop matching bulletin.causes, so the dashboard can't drift from it.
+# These are the bulletin's names for the five causes (metrics.py). The build stops if they stop
+# matching bulletin.causes, so the dashboard can't drift from it.
 CAUSES = {
     "death_birth_asphyxia": "Birth asphyxia",
     "death_prematurity": "Prematurity",
@@ -79,7 +79,7 @@ CAUSES = {
     "death_other": "Other causes",
 }
 
-# Column headings people read, in the bulletin's words.
+# These are the column headings people read, in the bulletin's words.
 COLUMN_LABELS = {
     "facility_id": "Facility code",
     "name": "Facility",
@@ -128,7 +128,7 @@ def span(quarter: str) -> str:
 
 
 def rate_sql(events: str, base: str, end: str = "") -> str:
-    """A rate per 1,000 as SQL, or one end of its 95% interval ("low" or "high").
+    """Write a rate per 1,000 as SQL, or one end of its 95% interval ("low" or "high").
 
     The interval is Byar's approximation, the formula metrics.byar_interval uses
     in the pipeline. I write it in SQL so it is worked out for whatever slice
@@ -147,12 +147,13 @@ def rate_sql(events: str, base: str, end: str = "") -> str:
 
 
 def per_100(events: str) -> str:
-    """Low birth weight, early birth and low Apgar score per 100 live births, counted as in the bulletin's Table 3.2."""
+    """Write low birth weight, early birth and low Apgar score per 100 live births as SQL, counted as in the
+    bulletin's Table 3.2."""
     return f"100.0 * SUM({events}) / NULLIF(SUM(live_births), 0)"
 
 
-# Saved metrics on the facility-month rows: (name, heading, SQL, number format).
-# Counts sit beside the rates, so a reader always sees what a rate rests on.
+# These are the metrics saved on the facility-month rows. Each has a name, a heading, its SQL and a
+# number format. Counts sit beside the rates, so a reader always sees what a rate rests on.
 MONTH_METRICS = [
     ("facilities", "Facilities", "COUNT(DISTINCT facility_id)", ",d"),
     ("deliveries", "Deliveries", "SUM(total_deliveries)", ",d"),
@@ -170,8 +171,8 @@ MONTH_METRICS = [
     ("apgar_under_7_per_100", "Apgar under 7 per 100 live births", per_100("apgar_less_7_at_5min"), ".1f"),
 ]
 
-# The five causes as rows, one per facility, month and cause, so the causes
-# chart takes the same filters as everything else.
+# This turns the five causes into rows, one per facility, month and cause, so the causes chart takes
+# the same filters as everything else.
 CAUSES_SQL = "\nUNION ALL\n".join(
     "SELECT facility_id, name, tier, district, province, month, quarter, full_quarter, "
     f"'{label}' AS cause, {column} AS deaths FROM bulletin.facility_months"
@@ -204,7 +205,8 @@ FROM bulletin.query_list AS q
 LEFT JOIN checked.facilities AS f USING (facility_id)
 """
 
-# key: (schema, dataset name, SQL for a virtual dataset or None, saved metrics)
+# Each dataset has a short key. After it come its schema, its name, its SQL (or None when it is a plain table)
+# and its saved metrics.
 DATASETS: dict[str, tuple[str, str, str | None, list[tuple[str, str, str, str]]]] = {
     "months": ("bulletin", "facility_months", None, MONTH_METRICS),
     "causes": ("bulletin", "causes_by_month", CAUSES_SQL, [("deaths", "Newborn deaths", "SUM(deaths)", ",d")]),
@@ -217,13 +219,13 @@ DATASETS: dict[str, tuple[str, str, str | None, list[tuple[str, str, str, str]]]
 }
 
 
-# ------------------------------------------------------------ the chart forms
+# These functions build the settings of each kind of chart, in the form Superset stores them.
 
 
 def big_number(metric: str, number_format: str, unit: str) -> dict[str, Any]:
-    """One number with its unit under it. The unit stays out of the title,
-    because Superset sizes the number to the space the title leaves: a title
-    that wraps on a small laptop would shrink its number beside the others."""
+    """Show one number with its unit under it. The unit stays out of the title, because Superset
+    sizes the number to the space the title leaves: a title that wraps on a small laptop would
+    shrink its number beside the others."""
     return {
         "viz_type": "big_number_total",
         "metric": metric,
@@ -259,8 +261,8 @@ def bars(
         # Name every bar: left to itself, Superset drops names on a small screen.
         "xAxisLabelInterval": "0",
     }
-    # Largest first; with several series, by their sum. A horizontal chart draws
-    # its first bar at the bottom, so there that means sorting smallest first.
+    # The largest comes first, and with several series that means the largest sum. A horizontal
+    # chart draws its first bar at the bottom, so there that means sorting smallest first.
     form.update(x_axis_sort="sum" if series else metric, x_axis_sort_asc=horizontal)
     return form
 
@@ -283,7 +285,7 @@ def monthly_line(metric: str) -> dict[str, Any]:
         "markerEnabled": True,
         "markerSize": 6,
         "y_axis_format": ".1f",
-        # The month over its year, so every month's label fits on a small screen.
+        # The label puts the month over its year, so every month's label fits on a small screen.
         "x_axis_time_format": "%b\n%Y",
         "truncateYAxis": False,
     }
@@ -317,7 +319,7 @@ def row_table(
     counts: tuple[str, ...] = (),
     rates: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Rows as stored, sorted by the columns given: a leading "-" sorts largest first."""
+    """Show the rows as stored, sorted by the columns given. A leading "-" sorts largest first."""
     return {
         "viz_type": "table",
         "query_mode": "raw",
@@ -338,7 +340,7 @@ def row_table(
 
 
 def only(column: str, values: list[str]) -> dict[str, Any]:
-    """A fixed WHERE clause for one chart."""
+    """Write a fixed WHERE clause for one chart."""
     return {
         "expressionType": "SIMPLE",
         "subject": column,
@@ -350,11 +352,11 @@ def only(column: str, values: list[str]) -> dict[str, Any]:
     }
 
 
-# ------------------------------------------------------------ the dashboard's layout
+# This part places the charts on the dashboard's two pages.
 
 
 class Layout:
-    """Superset's position_json: two tabs of rows, each row 12 columns wide."""
+    """This builds the layout Superset stores as position_json: two tabs of rows, each row 12 columns wide."""
 
     def __init__(self, title: str) -> None:
         self.nodes: dict[str, Any] = {
@@ -417,11 +419,10 @@ class Layout:
 
 
 def note_height(text: str, width: int) -> int:
-    """Grid rows (8 pixels each) a note needs at its width, so it never needs
-    a scrollbar. Assumption: a grid column is about 59 pixels wide in a window
-    of 1,024 pixels, the narrowest I size the boxes for; a character is about
-    7.5 pixels and a line 22, and the box takes 32 at the sides and 44 above
-    and below."""
+    """Work out how many grid rows (8 pixels each) a note needs at its width, so it never needs a
+    scrollbar. Assumption: a grid column is about 59 pixels wide in a window of 1,024 pixels, the
+    narrowest I size the boxes for; a character is about 7.5 pixels and a line 22, and the box takes
+    32 at the sides and 44 above and below."""
     lines = len(textwrap.wrap(text, int((width * 59 - 32) / 7.5)))
     return -(-(lines * 22 + 44) // 8)
 
@@ -437,9 +438,9 @@ def select_filter(
     parent: str | None = None,
     prefilter: str | None = None,
 ) -> dict[str, Any]:
-    """One filter, for the charts listed. I list them by hand, because some
-    charts show more than one quarter on purpose, and where a table has no such
-    column Superset would ignore the filter without saying so.
+    """Describe one filter, for the charts listed. I list them by hand, because some charts show
+    more than one quarter on purpose, and where a table has no such column Superset would ignore the
+    filter without saying so.
 
     I name the boxes the charts sit in, not the charts' own numbers. When
     someone saves a copy with its charts, Superset numbers the charts afresh but
@@ -495,7 +496,7 @@ def select_filter(
     }
 
 
-# ------------------------------------------------------------ the build
+# From here on the script creates everything in Superset, or updates what an earlier start created.
 
 
 def build() -> None:
@@ -510,8 +511,8 @@ def build() -> None:
     if admin is None:
         raise SystemExit("No admin user yet: run `superset fab create-admin` first (start.sh does).")
 
-    # The database: from MNH_SUPERSET_DB_URI when it's set, so the password
-    # comes from the environment and never from this file.
+    # The database's address comes from MNH_SUPERSET_DB_URI when it's set, so the password comes
+    # from the environment and never from this file.
     database = db.session.query(Database).filter_by(database_name=DATABASE_NAME).one_or_none()
     uri = os.environ.get("MNH_SUPERSET_DB_URI")
     if database is None:
@@ -533,8 +534,8 @@ def build() -> None:
     quarter, previous = facts["quarter"], facts["previous"]
 
     def find(model: Any, kind: str, key: str, **same_name: Any) -> Any:
-        """What the last build made, or failing that an object with the same
-        name, or else a new one."""
+        """Find what the last build made, or failing that an object with the same name, or else make
+        a new one."""
         found = db.session.query(model).filter_by(uuid=uid(kind, key)).one_or_none()
         if found is None and same_name:
             found = db.session.query(model).filter_by(**same_name).one_or_none()
@@ -567,14 +568,14 @@ def build() -> None:
     db.session.flush()
 
     q_span, prev_span = span(quarter), span(previous)
-    # Each rate with its interval and the counts it rests on. The number of
-    # facilities stays out: it would push the last column off a small laptop's
-    # screen, and the list of facilities below shows it.
+    # Each rate is shown with its interval and the counts it rests on. The number of facilities
+    # stays out: it would push the last column off a small laptop's screen, and the list of
+    # facilities below shows it.
     rates = [m[0] for m in MONTH_METRICS[1:11]]
     at_risk = ["low_birth_weight_per_100", "preterm_per_100", "apgar_under_7_per_100"]
-    # key: (dataset, title, what a reader should know, form). The titles are the
-    # bulletin's, shortened on the three number tiles, and each note says which
-    # figure or table it matches.
+    # Each chart has a short key. After it come its dataset, its title, a note for the reader and its form. The
+    # titles are the bulletin's, shortened on the three number tiles, and each note says which figure or table the
+    # chart matches.
     charts: dict[str, tuple[str, str, str, dict[str, Any]]] = {
         "deliveries": (
             "months",
@@ -604,7 +605,7 @@ def build() -> None:
             "months",
             "Deliveries by level",
             f"Table 2.2 in the bulletin: {prev_span} against {q_span}, whatever quarter the filter picks.",
-            # Sideways, so the two quarters' values never run into each other.
+            # I draw this one sideways, so the two quarters' values never run into each other.
             bars("tier", "deliveries", "quarter", [only("quarter", [previous, quarter])], horizontal=True),
         ),
         "top": (
@@ -761,7 +762,7 @@ def build() -> None:
     ]
     metadata = {
         "native_filter_configuration": filters,
-        # The bulletin's colours, by series name and by heading.
+        # These are the bulletin's colours, by series name and by heading.
         "label_colors": {
             quarter: THIS_QUARTER,
             previous: QUARTER_BEFORE,

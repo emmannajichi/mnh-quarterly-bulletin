@@ -1,4 +1,4 @@
-"""The Superset dashboard's figures, held to the bulletin's.
+"""These tests hold the Superset dashboard's figures to the bulletin's.
 
 The dashboard tells its readers that, with only the quarter picked, its figures
 agree with the bulletin number for number. These tests hold it to that, by
@@ -22,14 +22,14 @@ from mnh_bulletin import load, metrics, pipeline
 
 SCRIPT = Path(__file__).resolve().parents[1] / "superset" / "build_dashboard.py"
 
-# A made-up password with the characters that break SQL pasted together by hand.
+# This made-up password has the characters that break SQL pasted together by hand.
 PASSWORD = "the reader's 100% test"
 
 
 @pytest.fixture(scope="module")
 def dashboard() -> ModuleType:
-    """The script that builds the dashboard, as a module. It imports Superset
-    only when it builds, so its SQL can be read without Superset."""
+    """Load the script that builds the dashboard, as a module. It imports Superset only when it
+    builds, so its SQL can be read without Superset."""
     spec = importlib.util.spec_from_file_location("build_dashboard", SCRIPT)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -44,8 +44,8 @@ def run(made_up_dir: Path) -> pipeline.Run:
 
 @pytest.fixture(scope="module")
 def reader(run: pipeline.Run, db_url: str) -> Iterator[Connection]:
-    """The database as Superset sees it, after two loads: the second replaces
-    every table and the password, so the rights must have been given again."""
+    """Connect to the database as Superset does, after two loads: the second replaces every table
+    and the password, so the rights must have been given again."""
     layers = pipeline.database_tables(run)
     load.write(layers, db_url, reader_password="an older password")
     load.write(layers, db_url, reader_password=PASSWORD)
@@ -56,8 +56,8 @@ def reader(run: pipeline.Run, db_url: str) -> Iterator[Connection]:
 
 
 def as_shown(value: float, number_format: str) -> str:
-    """A figure as its reader sees it. I compare these, not the bare numbers,
-    because the bulletin's tables hold rates already rounded to one decimal."""
+    """Write a figure as its reader sees it. I compare these, not the bare numbers, because the
+    bulletin's tables hold rates already rounded to one decimal."""
     return format(int(value) if number_format == ",d" else float(value), number_format)
 
 
@@ -79,7 +79,7 @@ def test_with_only_the_quarter_picked_the_dashboard_gives_the_bulletins_figures(
     bulletin.columns = [load.sql_name(c) for c in bulletin.columns]
     assert set(shown) == set(bulletin["tier"])
     formats = {name: number_format for name, _, _, number_format in dashboard.MONTH_METRICS}
-    assert set(formats) == set(bulletin.columns) - {"tier"}  # every saved metric has its figure in the bulletin
+    assert set(formats) == set(bulletin.columns) - {"tier"}  # Every saved metric has its figure in the bulletin.
     for expected in bulletin.to_dict("records"):
         tier = expected["tier"]
         for name, number_format in formats.items():

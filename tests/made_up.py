@@ -1,8 +1,8 @@
-"""A made-up set of the five exports, small enough to read in full.
+"""This module makes up a set of the five exports, small enough to read in full.
 
-TEST DATA ONLY. Six invented facilities, January to November 2024. None of
-these numbers describes a real facility. They let every CI run go end to end
-without the sample I was given, which stays out of the repo.
+This is test data only. It has six invented facilities, from January to November 2024, and none of
+these numbers describes a real one. They let every CI run go end to end without the sample I was
+given, which stays out of the repo.
 
 I planted the sample's main problems, one of each, so the run has something
 to handle:
@@ -22,7 +22,7 @@ from pathlib import Path
 from mnh_bulletin.schema import SCHEMA
 
 FACILITIES = [
-    # id, name, district, province, tier, lat, lon, deliveries a month
+    # Each line gives the id, name, district, province, level, latitude, longitude and deliveries a month.
     ("GAS001", "Gasabo District Hospital", "Gasabo", "Kigali City", "District", -1.94, 30.10, 120),
     ("GAS002", "Gasabo Health Center 1", "Gasabo", "Kigali City", "Health Center", -1.92, 30.12, 60),
     ("HUY003", "Huye Health Center 1", "Huye", "Southern", "Health Center", -2.60, 29.74, 50),
@@ -30,7 +30,8 @@ FACILITIES = [
     ("MUS005", "Musanze Health Center 2", "Musanze", "Northern", "Referral", -1.50, 29.63, 80),
     ("RUB006", "Rubavu District Hospital", "Rubavu", "Western", "District", -0.90, 29.26, 100),
 ]
-MONTHS = [f"2024-{m:02d}" for m in range(1, 12) if m != 2]  # no February
+# February is missing on purpose, as it is in the sample.
+MONTHS = [f"2024-{m:02d}" for m in range(1, 12) if m != 2]
 
 
 def clinical_rows() -> list[dict[str, object]]:

@@ -1,4 +1,4 @@
-"""A quarterly maternal and newborn health bulletin, built from HMIS exports.
+"""This package builds a quarterly maternal and newborn health bulletin from HMIS exports.
 
 The order of the modules is the order of a run: sources (read, fingerprint),
 parse (type every cell), checks (find problems), prepare (decide what each

@@ -1,4 +1,4 @@
-"""One run, start to finish: read, check, prepare, compute, write.
+"""This module does one run, start to finish: read, check, prepare, compute, write.
 
 The run stops on a missing file or a renamed column (sources.py, parse.py),
 because both would make a wrong bulletin look right. Everything else, hard
@@ -22,7 +22,7 @@ from .checks import Finding
 from .parse import Data, build
 from .sources import matches_sample, read_all
 
-# The Referral tier has 2 facilities in the sample: too few for a funnel plot.
+# The Referral tier has two facilities in the sample, which is too few for a funnel plot.
 FUNNEL_LEVELS = ["Health Center", "District", "Provincial"]
 
 
@@ -41,7 +41,7 @@ class Run:
 
 
 def run(raw_dir: Path, months: str = labels.AS_FILED) -> Run:
-    """Everything a bulletin needs, computed from the five files in raw_dir.
+    """Compute everything a bulletin needs from the five files in raw_dir.
 
     months says how to read the month labels: as filed, or in the order the rows
     were filed when the labels have slipped (labels.py says how I can tell)."""
@@ -101,7 +101,7 @@ def run(raw_dir: Path, months: str = labels.AS_FILED) -> Run:
 
 
 def findings_table(findings: list[Finding]) -> pd.DataFrame:
-    """One row per check: what it tested and what it found."""
+    """List the checks, one row each, with what each tested and what it found."""
     return pd.DataFrame(
         [
             {
@@ -120,7 +120,7 @@ def findings_table(findings: list[Finding]) -> pd.DataFrame:
 
 
 def manifest(r: Run) -> dict[str, Any]:
-    """What a reader needs to trust or reproduce this run."""
+    """Record what a reader needs to trust or reproduce this run."""
     same = matches_sample(r.hashes)
     return {
         "started": r.started,
@@ -150,9 +150,9 @@ def write_outputs(r: Run, out_dir: Path) -> list[Path]:
 
 
 def database_tables(r: Run) -> dict[str, dict[str, pd.DataFrame]]:
-    """The run's tables, by layer, ready for load.write."""
+    """Sort the run's tables into layers, ready for load.write."""
     facts = pd.DataFrame([{"name": k, "value": json.dumps(v, default=str)} for k, v in r.facts.items()])
-    # Whether each file is the sample shared on 16 Dec 2026, as run.json says, so the
+    # This records whether each file is the sample shared on 16 Dec 2026, as run.json does, so the
     # dashboard can label sample figures the way the bulletin does.
     same = matches_sample(r.hashes)
     inputs = pd.DataFrame([{"table": t, "sha256": h, "same as the sample": same[t]} for t, h in r.hashes.items()])

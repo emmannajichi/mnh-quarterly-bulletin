@@ -1,10 +1,10 @@
-"""The bulletin's look: a public-health agency's quarterly report, in a deep government blue.
+"""This module holds the bulletin's look: a public-health agency's quarterly report, in a deep government blue.
 
-What I wanted: a front page like the ones WHO and the big agencies use, a title and a
-relatable photo with no data on it; a palette that says "Rwandan government agency"; high
+I wanted a front page like the ones WHO and the big agencies use, with a title, a relatable
+photo and no data on it. I wanted a palette that says "Rwandan government agency", high
 contrast, charts that stand out, and clear type. So:
 
-- One lead colour, a deep blue (#0B4A75), for the cover and the headings. White on it is 9.3 to 1,
+- There is one lead colour, a deep blue (#0B4A75), for the cover and the headings. White on it is 9.3 to 1,
   well past the 4.5 that small text needs.
 - One chart blue (#0A7DC1) marks this quarter in every chart, a ring marks the quarter before, and
   black marks the one thing to look at. At 4.4 to 1 the chart blue passes the 3 to 1 that marks
@@ -14,7 +14,7 @@ contrast, charts that stand out, and clear type. So:
   nowhere else. The only other colour is a highlighter's yellow, on the one heading nobody should skip:
   "Before you use these figures". No sun, no coat of arms, no ministry name and no logo, so the page
   can't pass for an official publication; the prototype line stays on the cover and on every printed page.
-- Two typefaces, both inside the page (see assets/README.md), so every reader sees the same type.
+- There are two typefaces, both inside the page (see assets/README.md), so every reader sees the same type.
   Archivo, narrowed a little, sets headings, tables, charts and notes, because it fits a long
   heading or a district's name on one line at a size people can read. Literata sets the sentences: it
   was drawn for reading on phones and holds up on a poor office printer.
@@ -55,17 +55,17 @@ ASSETS = files("mnh_bulletin") / "assets"
 
 
 def embedded(name: str) -> str:
-    """One of the package's assets as base64 text, for a data: URL inside the page."""
+    """Read one of the package's assets as base64 text, for a data: URL inside the page."""
     return base64.b64encode((ASSETS / name).read_bytes()).decode("ascii")
 
 
 def photo(name: str) -> str:
-    """A JPEG from the package's assets as a data: URL, so the page carries it."""
+    """Return a JPEG from the package's assets as a data: URL, so the page carries it."""
     return f"data:image/jpeg;base64,{embedded(name)}"
 
 
 def around(name: str) -> str:
-    """Everything except the shape drawn in one of the package's outlines, as an SVG path.
+    """Return everything except the shape drawn in one of the package's outlines, as an SVG path.
 
     The path is a square far larger than the page with the shape cut out of it. The outline's points are
     shares of the photo's width and height, so the same few hundred bytes fit the photo at any size."""
@@ -84,7 +84,7 @@ FONT_FACE = "".join(
     )
 )
 
-# Colours and sizes, set once. The sizes here are the desktop screen's; the phone and print
+# I set the colours and sizes once, here. The sizes are the desktop screen's; the phone and print
 # blocks below reset them.
 ROOT = """
 :root{--lead:#0B4A75;--focus:#0A7DC1;--ink:#000;--g6:#2B353C;--g5:#55616A;--g4:#74808A;--g3:#B4BEC6;
@@ -134,9 +134,9 @@ font-stretch:84%}
 .cover .proto{font:400 15px/1.4 var(--sans);font-stretch:92%;padding:14px max(24px,calc(50% - 469px))}
 """
 
-# The upright cover, for paper and for phones. It is drawn once, on a page 210 units wide and 297 high:
-# a unit is a millimetre on A4 and a 210th of the screen's width on a phone. The quarter's narrow box
-# makes it break after "to", so the longest one, October to December, clears her arm.
+# This is the upright cover, for paper and for phones. It is drawn once, on a page 210 units wide and
+# 297 high: a unit is a millimetre on A4 and a 210th of the screen's width on a phone. The quarter's
+# narrow box makes it break after "to", so the longest one, October to December, clears her arm.
 UPRIGHT = """
 @media print,screen and (max-width:560px){
 .cover{--u:calc(100vw/210)}
@@ -290,7 +290,7 @@ table.quarter tbody th,table.quarter tbody td{vertical-align:middle}
 table.quarter .now{font-size:var(--t-now);font-weight:800;font-stretch:84%;line-height:1}
 """
 
-# Phones and tablets held upright: one column, capped at 640 pixels so lines stay under about
+# Phones, and tablets held upright, get one column. I cap it at 640 pixels so lines stay under about
 # 75 characters. Under 470 pixels the charts switch to their phone drawings.
 PHONE = """
 @media screen and (max-width:820px){
@@ -335,9 +335,9 @@ th.prev-rank{width:62px}
 }
 """
 
-# Paper: A4 pages with 18 mm side margins, so the two columns are 116 and 50 mm with 8 mm
-# between them. The cover runs to the paper's edge,
-# as a printer's cover would; an office printer will leave a thin white border.
+# Paper gets A4 pages with 18 mm side margins, so the two columns are 116 and 50 mm with 8 mm
+# between them. The cover runs to the paper's edge, as a printer's cover would; an office printer
+# will leave a thin white border.
 PRINT = """
 @media print{
 :root{--main:116mm;--side:50mm;--gap:8mm;--row:7mm;--stack:2.6mm;--rule:.5mm;--hair:.2mm;

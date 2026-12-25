@@ -1,20 +1,20 @@
-"""What the bulletin does with records that fail a check.
+"""This module decides what the bulletin does with records that fail a check.
 
-checks.py finds problems and fixes nothing. This module decides, by severity,
-and says what it decided for every row, so the bulletin's annex can list each
-record it treats differently:
+checks.py finds problems and fixes nothing. This module decides by severity, and says what it
+decided for every row, so the bulletin's annex can list each record it treats differently:
 
-  hold back  A clinical row that breaks a hard rule stays out of every number,
-             under query with the HMIS team. That covers the doubled January
-             and March rows and the missing February. The file can't say which
-             of two rows is right, so any repair would be a guess shown as data.
-  repair     Names and places, by a stated rule. Each facility is shown with its
-             level beside its name as filed. Assumption: where they disagree,
-             the tier is right (62 of the sample's 117 names disagree with their
-             tier). Facilities are placed by district, never by GPS point: in
-             the sample, 57 points of 117 are outside Rwanda and 46 more are in
-             the wrong province, so a map would look finished and mislead.
-  flag       A soft flag keeps its row in the numbers and lists it in the annex.
+1. I hold back a clinical row that breaks a hard rule. It stays out of every
+   number, under query with the HMIS team. That covers the doubled January and
+   March rows and the missing February. The file can't say which of two rows is
+   right, so any repair would be a guess shown as data.
+2. I repair names and places by a stated rule. Each facility is shown with its
+   level beside its name as filed. Assumption: where they disagree, the tier is
+   right (62 of the sample's 117 names disagree with their tier). I place
+   facilities by district and never by GPS point. In the sample, 57 points of
+   117 are outside Rwanda and 46 more are in the wrong province, so a map would
+   look finished and mislead.
+3. I flag a row that breaks a soft rule. It stays in the numbers, and the annex
+   lists it.
 
 Nothing here edits the input. The clinical rows the metrics use are the clean
 months (every facility has exactly one row) minus any row a hard check failed.
@@ -40,14 +40,14 @@ LEVEL_ONE = {
     "Referral": "Referral hospital",
 }
 
-# Checks whose failing rows get a repair instead of the severity's default.
+# The failing rows of these checks get a repair instead of what their severity would bring.
 REPAIRED = {"C12": REPAIR_PLACE, "C13": REPAIR_PLACE, "C14": REPAIR_PLACE, "C15": REPAIR_NAME}
 
 TREATMENT_COLUMNS = ["check", "severity", "table", "line", "facility_id", "reporting_month", "detail", "treatment"]
 
 
 def clean_months(data: Data) -> list[pd.Period]:
-    """Months in which every facility has exactly one row."""
+    """List the months in which every facility has exactly one row."""
     c = data.typed["clinical_neonatal"]
     rows = c.groupby("reporting_month", observed=True)["facility_id"].agg(["size", "nunique"])
     n = data.typed["facilities"]["facility_id"].nunique()
@@ -56,7 +56,7 @@ def clean_months(data: Data) -> list[pd.Period]:
 
 
 def clinical_with_tier(data: Data, months: list[pd.Period] | None = None) -> pd.DataFrame:
-    """Clinical rows with each facility's tier, its quarter, and all newborn deaths."""
+    """Return the clinical rows with each facility's tier, its quarter, and all newborn deaths."""
     c = data.typed["clinical_neonatal"]
     if months is not None:
         c = c[c["reporting_month"].isin(months)]
@@ -68,7 +68,7 @@ def clinical_with_tier(data: Data, months: list[pd.Period] | None = None) -> pd.
 
 
 def treatment(findings: list[Finding]) -> pd.DataFrame:
-    """Every failing row of every check, with what the bulletin does about it."""
+    """List every failing row of every check, with what the bulletin does about it."""
     parts = []
     for f in findings:
         if f.passed or f.rows.empty:
@@ -85,8 +85,8 @@ def treatment(findings: list[Finding]) -> pd.DataFrame:
 
 
 def query_list(treated: pd.DataFrame) -> pd.DataFrame:
-    """The clinical facility-months held back, one row each: the list to send
-    the HMIS team, and the first week's validation list."""
+    """List the clinical facility-months held back, one row each. This is the list to send the HMIS
+    team, and the first thing to go through with them."""
     held = treated[(treated["table"] == "clinical_neonatal") & (treated["treatment"] == HOLD)]
     if held.empty:
         return pd.DataFrame(columns=["facility_id", "reporting_month", "checks", "lines", "problems"])
@@ -100,7 +100,7 @@ def query_list(treated: pd.DataFrame) -> pd.DataFrame:
 
 
 def usable_clinical(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
-    """The clinical rows the metrics may use: clean months, minus held-back rows."""
+    """Return the clinical rows the metrics may use: the clean months, minus the rows held back."""
     c = clinical_with_tier(data, clean_months(data))
     held = treated[(treated["table"] == "clinical_neonatal") & (treated["treatment"] == HOLD)]
     held_lines = set(held["line"].dropna().astype(int))
@@ -108,7 +108,7 @@ def usable_clinical(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
 
 
 def withheld_months(data: Data) -> pd.DataFrame:
-    """Each month in the file's span that the bulletin can't use, and why."""
+    """List each month in the file's span that the bulletin can't use, and why."""
     c = data.typed["clinical_neonatal"]
     facilities = data.typed["facilities"]["facility_id"].nunique()
     span = pd.period_range(c["reporting_month"].min(), c["reporting_month"].max(), freq="M")
@@ -140,7 +140,7 @@ def withheld_months(data: Data) -> pd.DataFrame:
 
 
 def name_repairs(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
-    """Facilities whose name contradicts their tier, and how the bulletin shows them."""
+    """List the facilities whose name contradicts their tier, and how the bulletin shows them."""
     ids = treated.loc[treated["check"] == "C15", "facility_id"].unique()
     f = data.typed["facilities"].set_index("facility_id").loc[ids]
     level = f["tier_level"].astype(str).map(LEVEL_ONE)
@@ -155,6 +155,6 @@ def name_repairs(data: Data, treated: pd.DataFrame) -> pd.DataFrame:
 
 
 def ordered_levels(values: pd.Series) -> pd.Series:
-    """Sort key for tiers, lowest level first and "All tiers" last."""
+    """Order the tiers from the lowest level up, with "All tiers" last."""
     order = {t: i for i, t in enumerate([*ref.TIER_ORDER, "All tiers"])}
     return values.map(order)

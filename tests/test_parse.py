@@ -1,4 +1,4 @@
-"""One rule per kind of column: what passes, what gets recorded as a problem."""
+"""These tests cover the one rule for each kind of column: what passes, and what gets recorded as a problem."""
 
 import pandas as pd
 import pytest

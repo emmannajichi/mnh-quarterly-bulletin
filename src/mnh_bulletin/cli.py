@@ -1,4 +1,4 @@
-"""The one command.
+"""This is the one command that runs everything.
 
     mnh-bulletin run [--data DIR] [--out DIR] [--months READING] [--db URL]
 
@@ -42,7 +42,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         result = pipeline.run(raw_dir, args.months)
     except (MissingFileError, ValueError) as err:
-        # A missing file, a renamed column or no complete quarter: say what and stop.
+        # When a file is missing, a column is renamed or no quarter is complete, I say which and stop.
         print(f"Stopped: {err}", file=sys.stderr)
         return 2
     written = pipeline.write_outputs(result, args.out)

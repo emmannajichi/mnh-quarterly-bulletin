@@ -1,10 +1,11 @@
 """Write a run's tables to PostgreSQL in three layers: raw, checked and bulletin.
 
-  raw       the five files as text, one row per line of the file, and their hashes
-  checked   the typed tables, every check's result, and every flagged row with
-            what the bulletin does about it
-  bulletin  the tables the HTML bulletin and the Superset dashboard both read,
-            so the two can never disagree
+- The raw layer holds the five files as text, one row per line of the file, and
+  their hashes.
+- The checked layer holds the typed tables, every check's result, and every
+  flagged row with what the bulletin does about it.
+- The bulletin layer holds the tables that the HTML bulletin and the Superset
+  dashboard both read, so the two can never disagree.
 
 Each run replaces every table whole, in one transaction: a quarter's tables are
 rebuilt from its files, never patched. If anything fails halfway, the database
@@ -22,21 +23,22 @@ from sqlalchemy import Connection, create_engine, text
 
 DATABASE_URL_ENV = "MNH_DATABASE_URL"
 
-# The dashboard's own account. It reads the tables and can change nothing, so a
-# mistake or a break-in in Superset can't touch a health figure.
+# This is the dashboard's own account. It reads the tables and can change nothing, so a mistake or a
+# break-in in Superset can't touch a health figure.
 READER = "mnh_reader"
 READER_PASSWORD_ENV = "MNH_DB_READER_PASSWORD"
 
 
 def sql_name(name: str) -> str:
-    """A column name Superset and SQL users can type: "deaths per 1,000" -> "deaths_per_1000"."""
+    """Turn a heading into a column name that people can type in SQL: "deaths per 1,000" becomes
+    "deaths_per_1000"."""
     words = re.sub(r"[^0-9a-z]+", "_", name.lower().replace(",", "").replace("%", "pct")).strip("_")
     return words or "value"
 
 
 def db_ready(frame: pd.DataFrame) -> pd.DataFrame:
-    """A copy PostgreSQL can take: the line number as a column, months and
-    categories as text, and plain lowercase column names."""
+    """Make a copy that PostgreSQL can take, with the line number as a column, months and categories
+    as text, and plain lowercase column names."""
     out = frame.reset_index() if frame.index.name == "line" else frame.reset_index(drop=True)
     for col in out.columns:
         s = out[col]

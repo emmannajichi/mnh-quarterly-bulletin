@@ -1,4 +1,4 @@
-# Python
+# Python and its tools write these files for themselves.
 __pycache__/
 *.py[cod]
 .venv/
@@ -15,9 +15,9 @@ build/
 data/*
 !data/README.md
 
-# What a run writes. The folder itself stays, so Docker can mount it as you.
+# A run writes its results here. The folder itself stays, so Docker can mount it as you.
 output/*
 !output/.gitkeep
 
-# Local settings
+# Local settings stay on the computer they belong to, because they can hold passwords.
 .env

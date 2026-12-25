@@ -1,4 +1,4 @@
-"""What the bulletin does with each failed row: hold back, repair, or flag."""
+"""These tests cover what the bulletin does with each failed row: hold it back, repair it, or flag it."""
 
 import pandas as pd
 
@@ -7,7 +7,7 @@ from tests.helpers import clinical_row, data_of, facility
 
 
 def three_months(**overrides):
-    """Two health centres, April to June, every rule kept unless overridden."""
+    """Make two health centres with rows from April to June, which keep every rule unless a test overrides one."""
     facilities = [
         facility("GAS001", name="Gasabo Health Center 1", tier="Health Center"),
         facility("GAS002", name="Gasabo Health Center 2", tier="Health Center", lat=-1.92, lon=30.12),
@@ -46,11 +46,11 @@ def test_a_clean_dataset_treats_nothing():
 
 def test_hard_rows_are_held_back_soft_rows_flagged_names_and_places_repaired():
     facilities = [
-        facility("GAS001", name="Gasabo Health Center 1", tier="Referral"),  # name vs tier
+        facility("GAS001", name="Gasabo Health Center 1", tier="Referral"),  # The name and the level disagree.
         facility("GAS002", name="Gasabo Health Center 2", tier="Health Center", lat=-0.9, lon=30.1),
     ]
     clinical = [clinical_row(fid, m) for fid in ("GAS001", "GAS002") for m in ("2024-04", "2024-05", "2024-06")]
-    clinical[1] = clinical_row("GAS001", "2024-05", live_births=98)  # breaks C16
+    clinical[1] = clinical_row("GAS001", "2024-05", live_births=98)  # Its births no longer add up, which breaks C16.
     treated = treated_of(three_months(facilities=facilities, clinical_neonatal=clinical))
     by_check = treated.groupby("check")["treatment"].first()
     assert by_check["C16"] == prepare.HOLD
@@ -60,7 +60,7 @@ def test_hard_rows_are_held_back_soft_rows_flagged_names_and_places_repaired():
 
 def test_a_held_back_row_leaves_the_usable_rows():
     clinical = [clinical_row(fid, m) for fid in ("GAS001", "GAS002") for m in ("2024-04", "2024-05", "2024-06")]
-    clinical[1] = clinical_row("GAS001", "2024-05", live_births=98)  # line 3
+    clinical[1] = clinical_row("GAS001", "2024-05", live_births=98)  # This is line 3 of the file.
     data = three_months(clinical_neonatal=clinical)
     treated = treated_of(data)
     usable = prepare.usable_clinical(data, treated)

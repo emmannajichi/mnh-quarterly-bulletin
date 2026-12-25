@@ -1,4 +1,4 @@
-"""The bulletin page: its words follow the data, and nothing in the files can break it.
+"""These tests cover the bulletin page: its words follow the data, and nothing in the files can break it.
 
 The perturbation tests change the made-up exports and check that the sentences
 change with them, in number and in direction. That is the test for "no typed
@@ -23,7 +23,7 @@ Q3 = ("2024-07", "2024-08", "2024-09")
 
 
 def text_of(page: str) -> str:
-    """The page's words as a reader gets them: no CSS, no chart drawing, one space between words."""
+    """Return the page's words as a reader gets them: no CSS, no chart drawing, one space between words."""
     page = re.sub(r"<style>.*?</style>", " ", page, flags=re.S)
     page = re.sub(r"<svg.*?</svg>", " ", page, flags=re.S)
     words = re.sub(r"<[^>]+>", " ", page)
@@ -64,25 +64,25 @@ def page(run: pipeline.Run) -> str:
     return bulletin.render(run)
 
 
-# ------------------------------------------------------------ the page as a file
+# These tests check the page as a file: it stands alone, opens offline and reads in order.
 
 
 def test_the_page_stands_alone(page: str):
     assert page.startswith("<!DOCTYPE html>")
     assert "<script" not in page
-    assert not re.search(r'(src|href)="(https?:)?//', page)  # nothing to fetch
+    assert not re.search(r'(src|href)="(https?:)?//', page)  # The page fetches nothing.
     assert "@import" not in page and "url(http" not in page
     assert "Not a Ministry of Health publication" in page
 
 
 def test_the_cover_comes_first(page: str):
     body = page.split("<body>", 1)[1].lstrip()
-    assert body.startswith('<header class="cover"')  # before any section
+    assert body.startswith('<header class="cover"')  # The cover comes before any section.
     cover = body.split("</header>", 1)[0]
     assert '<h1 id="title">Maternal <br>and newborn <br>health</h1>' in cover
     words = text_of(cover)
     assert "July to September 2024" in words and "Quarterly bulletin, Rwanda" in words
-    # Months only: to someone who plans by Rwanda's budget year, "Q3" is January to March.
+    # The cover names the months only. To someone who plans by Rwanda's budget year, "Q3" is January to March.
     assert "Q3" not in words
     # She stands in front of the title, so the title's layer is cut along her outline.
     assert '<clipPath id="around-her"' in cover and "clip-path:url(#around-her)" in page
@@ -90,7 +90,9 @@ def test_the_cover_comes_first(page: str):
     assert re.search(
         r'<img src="data:image/jpeg;base64,[A-Za-z0-9+/=]+" width="1200" height="1524" alt="[^"]+">', cover
     )
-    assert "Prototype built from HMIS exports for a technical exercise." in cover  # not the sample, so it says so
+    assert (
+        "Prototype built from HMIS exports for a technical exercise." in cover
+    )  # It isn't the sample, and it says so.
     # On paper the cover is a page of its own, edge to edge.
     assert "@page cover{margin:0" in page and ".cover{page:cover" in page
 
@@ -133,8 +135,8 @@ def test_figures_and_tables_are_numbered_and_sourced(page: str):
 
 def test_every_contents_line_leads_somewhere(page: str):
     ids = re.findall(r'id="([^"]+)"', page)
-    assert len(ids) == len(set(ids))  # no id used twice
-    assert len(bulletin.CONTENTS) == 7  # the bulletin's seven standard items
+    assert len(ids) == len(set(ids))  # No id is used twice.
+    assert len(bulletin.CONTENTS) == 7  # The bulletin has seven standard items.
     sections = re.findall(r'<section class="sec[^"]*" id="([^"]+)"', page)
     for anchor, label, _, number in bulletin.CONTENTS:
         assert anchor in ids, label
@@ -190,7 +192,7 @@ def test_the_command_writes_the_page(
     assert (tmp_path / "bulletin.html").read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
 
 
-# ------------------------------------------------------------ the words follow the data
+# These tests check that the words change when the data does.
 
 
 def test_the_made_up_run_reads_right(page: str):
@@ -208,7 +210,9 @@ def test_the_made_up_run_reads_right(page: str):
     assert "Each level has too few facilities for a chart of each facility against its level." in words
     assert "March alone stands in for the first quarter." in words
     assert "October and November stand in for the fourth quarter so far." in words
-    assert " from five HMIS exports. Not a Ministry of Health publication." in words  # not the sample, so it says so
+    assert (
+        " from five HMIS exports. Not a Ministry of Health publication." in words
+    )  # It isn't the sample, and it says so.
 
 
 def test_more_deliveries_turn_the_words_round(tmp_path: Path):
@@ -251,7 +255,7 @@ def test_a_real_change_in_deaths_is_called_one(tmp_path: Path):
 
     def deaths(row: dict[str, str]) -> None:
         if row["reporting_month"] in Q3:
-            add(row, neonatal_deaths_0_7d=6, death_other=6)  # causes still add up to the deaths
+            add(row, neonatal_deaths_0_7d=6, death_other=6)  # The causes still add up to the deaths.
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", deaths))))
     assert "The newborn death rate rose; the stillbirth rate shows no clear change." in words
@@ -265,14 +269,14 @@ def test_a_row_held_back_inside_the_quarters_is_named(tmp_path: Path):
 
     def broken(row: dict[str, str]) -> None:
         if row["facility_id"] == "GAS001" and row["reporting_month"] == "2024-08":
-            add(row, live_births=50)  # more live births than deliveries: a hard failure
+            add(row, live_births=50)  # Now there are more live births than deliveries, a hard failure.
 
     words = text_of(bulletin.render(pipeline.run(edit(folder, "clinical_neonatal", broken))))
     assert "1 facility-month in April to June and July to September 2024 is held back under query" in words
     assert "the totals for 1 facility are partial." in words
 
 
-# ------------------------------------------------------------ findings on tables made for the test
+# These tests check the findings on small tables made for the purpose.
 
 
 def bulletin_with(run: pipeline.Run, **tables: pd.DataFrame) -> bulletin.Bulletin:
@@ -376,10 +380,10 @@ def test_the_section_openers_leave_out_what_they_cannot_say(run: pipeline.Run):
     two = run.tables["deliveries"]
     two = two[two["tier"].isin(["Provincial", "Referral", "All tiers"])]
     assert bulletin_with(run, deliveries=two).lead_deliveries() == ""
-    # Nothing recorded, nothing to share out.
+    # When nothing is recorded, there is nothing to share out.
     nothing = run.tables["deliveries"].assign(**{run.facts["quarter"]: 0})
     assert bulletin_with(run, deliveries=nothing).lead_deliveries() == ""
-    # Too few months to give a range: the sentence with the counts stands alone.
+    # There are too few months to give a range, so the sentence with the counts stands alone.
     short = bulletin_with(run, monthly_deaths=run.tables["monthly_deaths"].head(2)).lead_outcomes()
     assert "this quarter.</p>" in short
 
@@ -448,7 +452,7 @@ def test_facilities_outside_the_lines_are_counted(run: pipeline.Run):
     assert "about 1 of these 20. 2 are." in b.spread_note()
     words = text_of(b.html())
     assert "Health centres: 20 facilities" in words
-    assert "There are too few" not in words  # the made-up run's other levels have no rows in this funnel
+    assert "There are too few" not in words  # The other levels have no rows in this funnel.
 
 
 def test_no_facility_outside_the_lines(run: pipeline.Run):
@@ -464,7 +468,7 @@ def test_one_facility_outside_the_lines(run: pipeline.Run):
     assert b.spread_note().endswith("1 is.</p>")
 
 
-# ------------------------------------------------------------ the small helpers
+# These tests check the small helpers.
 
 
 @pytest.mark.parametrize(
@@ -510,7 +514,7 @@ def test_words_and_sentences():
     assert bulletin.made_on("") == "date not recorded"
     assert bulletin.made_on("2026-12-19T13:05:00+00:00") == "19 December 2026"
     assert bulletin.signed_pct(2.44) == "+2.4" and bulletin.signed_pct(-2.44) == "\u22122.4"
-    assert bulletin.signed_pct(-0.04) == "0.0"  # never "\u22120.0"
+    assert bulletin.signed_pct(-0.04) == "0.0"  # It must never print as minus zero.
     assert bulletin.as_supplied(76.0) == "76" and bulletin.as_supplied(75.5) == "75.5"
     assert bulletin.nice_step(72.1, 8) == 10 and bulletin.nice_step(250, 4) == 100 and bulletin.nice_step(0.5) == 1
 
@@ -532,7 +536,7 @@ def test_every_kind_of_left_out_month_is_explained():
     )
 
 
-# ------------------------------------------------------------ the sample, pinned
+# These tests pin the figures I computed from the sample files, so a change in the code can't move them unseen.
 
 
 @pytest.mark.sample

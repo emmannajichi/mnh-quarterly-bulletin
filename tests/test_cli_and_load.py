@@ -1,4 +1,4 @@
-"""The one command, and the PostgreSQL load behind it."""
+"""These tests cover the one command, and the PostgreSQL load behind it."""
 
 from pathlib import Path
 
@@ -67,7 +67,7 @@ def test_a_run_loads_into_three_schemas_and_a_rerun_replaces_it(made_up_dir: Pat
         held = conn.execute(text("select count(*) from checked.annex where treatment like 'held back%'")).scalar_one()
         schemas = set(conn.execute(text("select schema_name from information_schema.schemata")).scalars())
     engine.dispose()
-    assert rows == 6 and held == 18  # 12 doubled January rows + 6 missing Februaries
+    assert rows == 6 and held == 18  # That is 12 doubled January rows and 6 missing Februaries.
     assert {"raw", "checked", "bulletin"} <= schemas
 
 

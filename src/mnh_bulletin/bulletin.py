@@ -1,4 +1,4 @@
-"""The bulletin: one HTML page from one run.
+"""This module writes the bulletin: one HTML page from one run.
 
 A cover opens it, as agency reports open: a photo and the title, with no data
 on it. Then I put the story first: the quarter in two sentences, a short table of its
@@ -78,15 +78,18 @@ LEVELS = {
 }
 NUMBER_WORDS = ("No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine")
 ORDINALS = ("first", "second", "third", "fourth")
-# A funnel needs a few facilities to show anything; the sample's 2 referral hospitals get none.
+# Assumption: a funnel needs at least three facilities to show anything, so the sample's two referral hospitals get
+# none.
 MIN_FUNNEL = 3
-# The completeness score the bulletin calls low, as metrics.completeness counts it.
+# The bulletin counts the facilities that score below this. Assumption: 70% is my own line, because nobody supplied
+# a target. metrics.completeness counts with the same line.
 LOW_SCORE = 70
-# States of a month the bulletin can't use (month_coverage).
+# These are the reasons a month can't be used, as month_coverage names them.
 WITHHELD = ("doubled", "missing", "partial", "held")
 
-# What the exports can't give. I name each gap on the page, with what it needs and who holds
-# it, rather than leave it out quietly: a reader who knows the old bulletin will look for it.
+# These are the things the exports can't give. I name each gap on the page, with what it needs and
+# who holds it, rather than leave it out quietly: a reader who knows the old bulletin will look for
+# it.
 GAPS = (
     (
         "gap-anc",
@@ -114,9 +117,9 @@ GAPS = (
 # third of both columns, less the gaps between panels.
 MAIN_W, PHONE_W, PANEL_W = 438, 340, 206
 
-# The cover photo, the outline of the woman in it, and the credit. The licence (CC BY-SA 3.0) requires
-# the credit, and says to mark changes, so the credit lists mine. The <wbr> tags let the long
-# addresses break in a narrow column.
+# These name the cover photo and the outline of the woman in it, and hold the credit. The licence (CC
+# BY-SA 3.0) requires the credit, and says to mark changes, so the credit lists mine. The <wbr> tags
+# let the long addresses break in a narrow column.
 COVER_PHOTO, COVER_OUTLINE = "cover-karongi.jpg", "cover-outline.json"
 # The photographer's title is "Woman with Baby", so the description says what the photo shows and
 # no more: I don't know that she is the mother.
@@ -129,7 +132,7 @@ PHOTO_CREDIT = (
     "The people in it have no connection with these figures."
 )
 
-# The bulletin's seven standard items, in the order this issue prints them, and the section each is in.
+# These are the bulletin's seven standard items, in the order this issue prints them, with the section each is in.
 CONTENTS = (
     ("top10", "Top 10 facilities by patient volume", "ranked by deliveries", 2),
     ("deliveries-by-level", "Deliveries", "", 2),
@@ -140,19 +143,19 @@ CONTENTS = (
     ("gap-anc", "Antenatal care visits", "not in this data", 4),
 )
 
-# The finding that asks for a check instead of a conclusion, and also becomes something to follow up.
+# This is the one finding that asks for a check instead of a conclusion, so it also becomes something to follow up.
 GAP_TITLE = "The gap between levels needs checking"
 
 
-# ------------------------------------------------------------ words and numbers
+# These helpers turn a figure into the words and the format a reader sees.
 
 
-# A table row as pandas' to_dict("records") gives it.
+# This is a table row as pandas' to_dict("records") gives it.
 Row = dict[Hashable, Any]
 
 
 def as_float(x: Any) -> float:
-    """A cell as a number. pandas types a cell as any scalar, so the checker needs telling."""
+    """Read a cell as a number. pandas types a cell as any scalar, so the type checker needs telling."""
     return float(x)
 
 
@@ -161,7 +164,7 @@ def esc(s: object) -> str:
 
 
 def curly(page: str) -> str:
-    """Printed quotation marks and apostrophes in the words of a page, leaving its tags alone.
+    """Put printed quotation marks and apostrophes in the words of a page, and leave its tags alone.
 
     The code keeps the straight ones, because they are easier to type and to test."""
 
@@ -186,7 +189,7 @@ def dec(x: Any, d: int = 1) -> str:
 
 
 def pct_change(change: Any, before: Any) -> float:
-    """A change as a percentage of what it changed from, worked out from the counts.
+    """Return a change as a percentage of what it changed from, worked out from the counts.
 
     The sentences and the tables both call this and both show one decimal, so a reader who
     checks a sentence against its table finds the same number. Rounding a percentage that was
@@ -201,15 +204,15 @@ def signed_pct(p: float) -> str:
 
 
 def as_supplied(x: Any) -> str:
-    """A score quoted as the data supplied it. The completeness scores come as whole percentages,
-    so a ".0" after them would claim a precision the source doesn't have; only a median that falls
+    """Quote a score as the data supplied it. The completeness scores come as whole percentages, so
+    a ".0" after them would claim a precision the source doesn't have; only a median that falls
     between two scores gets its decimal."""
     v = float(x)
     return dec(v, 0) if v.is_integer() else dec(v)
 
 
 def words_list(items: Sequence[str]) -> str:
-    """'a, b and c'."""
+    """Join the items as a sentence would: 'a, b and c'."""
     items = list(items)
     if len(items) <= 1:
         return "".join(items)
@@ -217,7 +220,7 @@ def words_list(items: Sequence[str]) -> str:
 
 
 def clauses(parts: Sequence[str]) -> str:
-    """Clauses joined into one sentence: 'a, and b'."""
+    """Join the clauses into one sentence: 'a, and b'."""
     parts = list(parts)
     if len(parts) <= 1:
         return "".join(parts)
@@ -229,7 +232,7 @@ def sentence(text: str) -> str:
 
 
 def times(a: float, b: float) -> str:
-    """How many times b fits in a, as a reader would say it."""
+    """Say how many times b fits in a, in words a reader would use."""
     ratio = a / b
     words = {2: "twice", 3: "three times", 4: "four times", 5: "five times"}
     k = round(ratio)
@@ -245,7 +248,7 @@ def times_spread(phi: float) -> str:
 
 
 def nice_step(top: float, ticks: int = 4) -> int:
-    """A round axis step (1, 2 or 5 times a power of ten) giving about `ticks` steps up to `top`."""
+    """Choose a round axis step (1, 2 or 5 times a power of ten) that gives about `ticks` steps up to `top`."""
     raw = max(float(top), 1.0) / ticks
     mag = 10 ** math.floor(math.log10(raw))
     for f in (1, 2, 5, 10):
@@ -258,7 +261,7 @@ def ceil_to(v: float, step: int) -> int:
     return max(step, int(math.ceil(float(v) / step) * step))
 
 
-# ------------------------------------------------------------ quarters and months
+# These helpers work with quarters and months: their parts, their names, and what the file holds for each.
 
 
 def quarter_parts(q: str) -> tuple[int, int]:
@@ -271,7 +274,7 @@ def quarter_periods(q: str) -> list[pd.Period]:
 
 
 def span(q: str, year: bool = True) -> str:
-    """'July to September 2024' for '2024 Q3'."""
+    """Name a quarter by its months: 'July to September 2024' for '2024 Q3'."""
     y, k = quarter_parts(q)
     text = f"{MONTH[3 * k - 3]} to {MONTH[3 * k - 1]}"
     return f"{text} {y}" if year else text
@@ -287,13 +290,14 @@ def month_name(p: pd.Period, year: bool = False) -> str:
 
 
 def month_list(periods: Sequence[pd.Period]) -> str:
-    """'January and March', with years only when the months span more than one."""
+    """Name the months in a sentence, such as 'January and March', with years only when they span more than one."""
     years = len({p.year for p in periods}) > 1
     return words_list([month_name(p, years) for p in sorted(periods)])
 
 
 def month_runs(periods: Sequence[pd.Period]) -> str:
-    """'April to November 2024' for a run of months; runs joined by 'and' where there are gaps."""
+    """Name the months as runs, such as 'April to November 2024', and join the runs with 'and' where there are
+    gaps."""
     ps = sorted(periods)
     runs: list[list[pd.Period]] = []
     for p in ps:
@@ -318,13 +322,11 @@ def made_on(started: str) -> str:
 
 
 def month_coverage(r: Run) -> pd.DataFrame:
-    """Every month of the clinical file's span, and what the bulletin could use of it.
+    """List every month of the clinical file's span, and say what the bulletin could use of it.
 
-    used     in the usable rows (prepare.usable_clinical)
-    doubled  some facility has more than one row
-    missing  no rows at all
-    partial  some facilities have no row
-    held     every facility once, but held back for another hard check
+    A month is "used" when its rows are among the usable ones (see prepare.usable_clinical). It is "doubled" when
+    some facility has more than one row for it, "missing" when it has no rows at all, and "partial" when some
+    facilities have no row. It is "held" when every facility has one row and another hard check kept the month out.
     """
     c = r.data.typed["clinical_neonatal"]
     total = int(r.facts["facilities"])
@@ -363,7 +365,7 @@ def month_coverage(r: Run) -> pd.DataFrame:
 
 
 def left_out(cov: pd.DataFrame, total: int) -> str:
-    """Why the months the bulletin can't use are left out, as clauses ('' if none)."""
+    """Say why the months the bulletin can't use are left out, as clauses. The answer is '' when there are none."""
     parts = []
     doubled = cov[cov["state"] == "doubled"]
     if len(doubled):
@@ -383,12 +385,14 @@ def left_out(cov: pd.DataFrame, total: int) -> str:
 
 
 def rates_apart(e1: float, b1: float, e2: float, b2: float) -> bool:
-    """True when two rates differ by more than chance alone (95%, normal approximation)."""
+    """Say whether two rates differ by more than chance alone would explain, at 95%. Assumption: the counts are
+    large enough for the normal approximation, as they are for whole levels over a quarter."""
     se = math.sqrt(e1 / b1**2 + e2 / b2**2)
     return se > 0 and abs(e1 / b1 - e2 / b2) > m.Z95 * se
 
 
-# ------------------------------------------------------------ SVG pieces
+# These helpers draw the pieces that every chart is made of. I write the charts as SVG myself, so the page needs
+# no scripts and no chart library.
 
 
 def lin(d0: float, d1: float, r0: float, r1: float) -> Callable[[float], float]:
@@ -409,7 +413,7 @@ def points(xs: Iterable[float], ys: Iterable[float]) -> str:
 
 
 def key(kind: str) -> str:
-    """A small legend sample, drawn with the same classes as the chart."""
+    """Draw a small legend sample with the same classes as the chart."""
     shapes = {
         "dot": '<circle class="dot" cx="9" cy="7" r="5"/>',
         "prev": '<circle class="prev" cx="9" cy="7" r="4.5"/>',
@@ -437,7 +441,7 @@ def gap_box(anchor: str, title: str, needs: str, who: str) -> str:
 
 
 def caption(label: str, title: str) -> str:
-    """A table's number and title, as every figure and table carries them."""
+    """Write a table's number and title, as every figure and table carries them."""
     return f'<caption><span class="fn">{esc(label)}</span> <span class="t">{esc(title)}</span></caption>'
 
 
@@ -457,11 +461,11 @@ def bar_table(label: str, title: str, head: tuple[str, str, str], rows: Sequence
     )
 
 
-# ------------------------------------------------------------ the page
+# From here on the code writes the page. One class holds the run's results, and each method writes one part.
 
 
 class Finding(NamedTuple):
-    """One main point: what happened, what to make of it, and a short title over both."""
+    """This holds one main point: what happened, what to make of it, and a short title over both."""
 
     head: str
     sure: str
@@ -469,7 +473,7 @@ class Finding(NamedTuple):
 
 
 class Bulletin:
-    """One run's bulletin, as one HTML page."""
+    """This class turns one run into one HTML page."""
 
     def __init__(self, r: Run) -> None:
         self.r = r
@@ -508,8 +512,8 @@ class Bulletin:
         )
 
     def source(self, what: str) -> str:
-        """The source line under a figure or table: what it was computed from, and whether that was
-        the sample data."""
+        """Write the source line under a figure or table. It says what the figure was computed from,
+        and whether that was the sample data."""
         return f'<p class="src">Source: {esc(what)}{" (sample data)" if self.sample else ""}.</p>'
 
     def proto_line(self) -> str:
@@ -517,17 +521,18 @@ class Bulletin:
         return f"Prototype built from {built} for a technical exercise. Not a Ministry of Health publication."
 
     def who(self, fid: object, name: object, tier: object) -> str:
-        """A facility as a sentence names it: with its level when its name suggests another."""
+        """Name a facility as a sentence would, and add its level when its name suggests another."""
         if str(fid) in self.repaired:
             level = LEVEL_ONE.get(str(tier), str(tier)).lower()
             return f"{esc(name)}, filed as a {esc(level)} ({esc(fid)})"
         return f"{esc(name)} ({esc(fid)})"
 
-    # -------------------------------------------------------- charts
+    # These methods draw the charts, each in two widths, so the labels stay readable on paper and on a phone.
 
     def chart_levels(self, width: int, cls: str) -> str:
-        """Newborn deaths per 1,000 by level: this quarter with its 95% interval, and the one before as a
-        ring just under it. On one line the two would hide each other, because most rates barely moved."""
+        """Draw newborn deaths per 1,000 by level: this quarter with its 95% interval, and the one before
+        as a ring just under it. On one line the two would hide each other, because most rates barely
+        moved."""
         narrow = width < 500
         left, right = (128, 40) if narrow else (170, 56)
         top, row_h, gap, bottom = 4, 38 if width < 400 else 40, 12, 26
@@ -576,7 +581,8 @@ class Bulletin:
         return self.svg(width, h, f"Newborn deaths per 1,000 live births by level, {self.q_span}", desc, p, cls)
 
     def month_states(self, year: int) -> dict[int, str]:
-        """Each month of the bulletin's year: used, one of WITHHELD, or 'not yet' (after the file ends)."""
+        """List the state of each month of the bulletin's year: used, one of WITHHELD, or 'not yet' when the file
+        ends before it."""
         cov = {(p.year, p.month): str(s) for p, s in zip(self.coverage["month"], self.coverage["state"], strict=True)}
         last = self.coverage["month"].max()
         out = {}
@@ -586,7 +592,7 @@ class Bulletin:
         return out
 
     def quarter_rate(self, year: int, k: int) -> tuple[float | None, int]:
-        """A quarter's newborn death rate from its usable months, and how many months that is."""
+        """Return a quarter's newborn death rate from its usable months, and how many months that is."""
         rows = [
             r
             for r in self.monthly.to_dict("records")
@@ -599,8 +605,8 @@ class Bulletin:
         return 1000 * sum(int(r["events"]) for r in rows) / base, len(rows)
 
     def chart_trend(self, width: int, cls: str) -> str:
-        """Newborn deaths per 1,000 month by month across the bulletin's year. Months the bulletin
-        can't use are hatched; months the file doesn't reach yet are dashed boxes.
+        """Draw newborn deaths per 1,000, month by month across the bulletin's year. Months the
+        bulletin can't use are hatched; months the file doesn't reach yet are dashed boxes.
 
         The chart shows one calendar year. For a first-quarter bulletin that
         hides the quarter it is compared with, which sits in the year before; I'd move to the
@@ -647,7 +653,8 @@ class Bulletin:
                     f'<rect class="missing" x="{x0 + 3:.1f}" y="{top + 3}" width="{slot - 6:.1f}" '
                     f'height="{pb - top - 6}"/>'
                 )
-        # Labels on runs of months that are too wide to need a key, on a paper patch to stay readable.
+        # A run of months this wide has room for its own label, so it needs no key. The label sits on a patch of
+        # paper colour to stay readable.
         label_y = top + (pb - top) * 0.4
         kinds = {s for s in states.values() if s in WITHHELD}
         why = (
@@ -705,8 +712,9 @@ class Bulletin:
 
     @staticmethod
     def runs(states: dict[int, str]) -> list[tuple[int, int, str]]:
-        """Runs of months with the same kind of state: (first month, length, state). WITHHELD states
-        count as one kind, so a doubled month next to a missing one makes one run."""
+        """Group the months into runs with the same kind of state. Each run is (first month, length,
+        state). WITHHELD states count as one kind, so a doubled month next to a missing one makes
+        one run."""
 
         def kind(s: str) -> str:
             return "withheld" if s in WITHHELD else s
@@ -721,7 +729,7 @@ class Bulletin:
         return out
 
     def trend_caption(self, year: int) -> str:
-        """What the trend chart leaves out and why, from the run."""
+        """Say what the trend chart leaves out and why, from the run."""
         states = self.month_states(year)
         parts = []
         withheld = [pd.Period(year=year, month=n, freq="M") for n in range(1, 13) if states[n] in WITHHELD]
@@ -759,7 +767,8 @@ class Bulletin:
 
     @staticmethod
     def pooled(d: pd.DataFrame) -> float:
-        """The level's own rate, from its counts (the table's 'level rate' is rounded)."""
+        """Return the level's own rate, worked out from its counts, because the table's 'level rate' is already
+        rounded."""
         return float(d["newborn_deaths"].sum()) / float(d["live_births"].sum())
 
     def funnel_ymax(self) -> int:
@@ -772,7 +781,7 @@ class Bulletin:
         return ceil_to(reach, nice_step(reach, 4))
 
     def chart_funnel(self, tier: str, ymax: int, width: int = PANEL_W, h: int = 236) -> str:
-        """Each facility of one level: its rate against its live births, with the level's alert
+        """Draw each facility of one level: its rate against its live births, with the level's alert
         (95%) and action (99.8%) lines. A panel is a little taller than it is wide, so the lines'
         fan stays easy to see."""
         d = self.funnel[self.funnel["tier"] == tier]
@@ -816,10 +825,11 @@ class Bulletin:
         )
         return self.svg(width, h, f"{LEVELS.get(tier, tier)}: each facility against its level, {self.q_span}", desc, p)
 
-    # -------------------------------------------------------- findings
+    # These methods write the findings. A rule picks every sentence from the run's own numbers, so nobody has to
+    # rewrite the words each quarter.
 
     def deliveries_change(self) -> tuple[int, int, float]:
-        """This quarter's deliveries, the quarter before's, and the change in percent.
+        """Return this quarter's deliveries, the quarter before's, and the change in percent.
 
         Percentages show one decimal in the text and the tables alike, so "2.4% fewer" in a
         sentence matches the table's 2.4% instead of reading as 2%."""
@@ -827,7 +837,7 @@ class Bulletin:
         return now, before, pct_change(now - before, before)
 
     def biggest_mover(self) -> tuple[str, int, float]:
-        """The level whose deliveries moved most, in percent, in the same direction as the total."""
+        """Find the level whose deliveries moved most, in percent, in the same direction as the total."""
         now, before, _ = self.deliveries_change()
         levels = self.d.drop(index="All tiers")
         tier = str(levels["change %"].idxmax() if now > before else levels["change %"].idxmin())
@@ -868,7 +878,7 @@ class Bulletin:
         return Finding(head, sure, f"Deliveries {verb} by {dec(abs(pct))}%")
 
     def main_mover(self, tier: str, level_change: int) -> tuple[Any, float] | None:
-        """The facility that moved most in the level's own direction, and its share of the level's change."""
+        """Find the facility that moved most in the level's own direction, and its share of the level's change."""
         fc = self.r.tables["facility_change"]
         fc = fc[(fc["tier"] == tier) & fc["change"].notna()]
         if fc.empty or level_change == 0:
@@ -878,7 +888,7 @@ class Bulletin:
         return row, float(row["change"]) / level_change
 
     def one_facility(self, tier: str, level_change: int) -> str:
-        """Whether one facility makes most of a level's change in deliveries."""
+        """Say whether one facility makes most of a level's change in deliveries."""
         found = self.main_mover(tier, level_change)
         if found is None:
             return ""
@@ -894,7 +904,7 @@ class Bulletin:
         return ""
 
     def rates_moved(self) -> dict[str, str]:
-        """The rates that changed by more than chance alone produces, and which way."""
+        """List the rates that changed by more than chance alone produces, and which way each one went."""
         both = {"newborn death": self.r.facts["deaths change"], "stillbirth": self.r.facts["stillbirths change"]}
         return {name: "rose" if ch["change"] > 0 else "fell" for name, ch in both.items() if not ch["within chance"]}
 
@@ -932,10 +942,9 @@ class Bulletin:
         return Finding(head, " ".join(parts), self.rates_title())
 
     def finding_levels(self) -> Finding:
-        """The levels with the highest newborn death rates against the rest.
-
-        The top group is the highest level plus every level whose rate is within chance of it,
-        so two levels that chance alone could swap are never set against each other."""
+        """Compare the levels with the highest newborn death rates with the rest. The top group is
+        the highest level plus every level whose rate is within chance of it, so two levels that
+        chance alone could swap are never set against each other."""
         lv = self.rates[self.rates["tier"] != "All tiers"].sort_values("deaths per 1,000", ascending=False)
         rows: list[Row] = lv.to_dict("records")
         if len(rows) < 2:
@@ -1048,7 +1057,7 @@ class Bulletin:
         )
 
     def follow_up(self) -> str:
-        """Who should do what about this issue, under the main points on the first page.
+        """Write who should do what about this issue, to go under the main points on the first page.
 
         A bulletin earns its hours only when somebody acts on it, so each request names an office
         and one thing to do. Every request comes from a rule, and one that doesn't apply this
@@ -1096,7 +1105,7 @@ class Bulletin:
         return f'<div class="follow"><h3 id="follow-up">What to follow up</h3><ul class="asks">{items}</ul></div>'
 
     def verdict(self) -> str:
-        """The quarter in two sentences, for a reader who stops there."""
+        """Sum up the quarter in two sentences, for a reader who stops there."""
         now, before, pct = self.deliveries_change()
         same = "the same number of deliveries" if now == before else "about as many deliveries"
         first = f"Facilities recorded {same} as in {self.prev_span}."
@@ -1112,8 +1121,8 @@ class Bulletin:
         return f"{first} {self.rates_title()}, by more than chance alone produces."
 
     def table_quarter(self, label: str) -> str:
-        """The quarter's figures, each beside the quarter before, and whether the change is more than
-        chance alone makes.
+        """Write the table of the quarter's figures, each beside the quarter before, with whether the
+        change is more than chance alone makes.
 
         They used to be four big numbers in a panel. A big number on its own is the one that gets
         copied into a speech, so here nobody can read a figure without reading its comparison."""
@@ -1153,7 +1162,8 @@ class Bulletin:
         )
 
     def lead_deliveries(self) -> str:
-        """Section 2 in a sentence or two: which levels handle most deliveries, and how concentrated they are."""
+        """Open section 2 with a sentence or two: which levels handle most deliveries, and how concentrated they
+        are."""
         every = as_float(self.d.loc["All tiers", self.q])
         if every <= 0:
             return ""
@@ -1162,7 +1172,8 @@ class Bulletin:
         if len(levels) > 2:
             a, b = (LEVELS.get(str(t), str(t)).lower() for t in levels.index[:2])
             if a.endswith(" hospitals") and b.endswith(" hospitals"):
-                a = a.removesuffix(" hospitals")  # "provincial and district hospitals"
+                # Both levels end in the same word, so I drop the first: "provincial and district hospitals".
+                a = a.removesuffix(" hospitals")
             text.append(
                 sentence(f"{a} and {b} recorded {dec(100 * float(levels.iloc[:2].sum()) / every)}% of deliveries")
             )
@@ -1173,7 +1184,7 @@ class Bulletin:
         return f'<p class="lead">{esc(" ".join(text))}</p>' if text else ""
 
     def lead_outcomes(self) -> str:
-        """Section 3 in two sentences: the counts behind the rates, and how far the rate has moved."""
+        """Open section 3 with two sentences: the counts behind the rates, and how far the rate has moved."""
         every = self.rates[self.rates["tier"] == "All tiers"]
         if every.empty:
             return ""
@@ -1188,11 +1199,11 @@ class Bulletin:
             )
         return f'<p class="lead">{esc(text)}</p>'
 
-    # -------------------------------------------------------- figures and tables
+    # These methods write the tables, and the captions that number the tables and figures.
 
     @staticmethod
     def figcaption(label: str, title: str) -> str:
-        """A figure's number and title. The title names the measure, not the finding."""
+        """Write a figure's number and title. The title names the measure, and the text says what it shows."""
         return f'<figcaption><span class="fn">{esc(label)}</span> <span class="t">{esc(title)}</span></figcaption>'
 
     def fig_levels(self, label: str) -> str:
@@ -1220,7 +1231,7 @@ class Bulletin:
 
     @staticmethod
     def reading_notes() -> str:
-        """What a reader needs before comparing two rates, beside the first chart that shows any."""
+        """Write what a reader needs before comparing two rates, to sit beside the first chart that shows any."""
         return (
             '<div class="reading"><p class="nh">Reading these figures</p>'
             "<p>Rates count what facilities recorded, among births in facilities.</p>"
@@ -1230,7 +1241,8 @@ class Bulletin:
         )
 
     def trend_notes(self) -> str:
-        """Beside the monthly chart: why some months are empty, and what the quarters' figures are."""
+        """Write the note beside the monthly chart: why some months are empty, and what the quarters' figures
+        are."""
         text = esc(self.trend_caption(quarter_parts(self.q)[0]))
         return f'<div class="reading"><p class="nh">The months shown</p><p>{text}</p></div>'
 
@@ -1348,7 +1360,7 @@ class Bulletin:
 
     @staticmethod
     def tie_groups(tie: Sequence[bool]) -> list[tuple[int, int]]:
-        """Runs of rows too close to call: (first, last), counted from 0."""
+        """Find the runs of rows too close to call. Each run is (first, last), counted from 0."""
         out: list[tuple[int, int]] = []
         for i, tied in enumerate(tie):
             if not tied:
@@ -1381,7 +1393,8 @@ class Bulletin:
         )
 
     def mover_note(self) -> str:
-        """Beside the deliveries table: the level that moved most, and whether one facility explains it."""
+        """Write the note beside the deliveries table: the level that moved most, and whether one facility explains
+        it."""
         now, before, pct = self.deliveries_change()
         if round(abs(pct), 1) == 0:
             return ""
@@ -1404,7 +1417,7 @@ class Bulletin:
         )
 
     def causes_note(self) -> str:
-        """Beside the causes table: a warning when the biggest group is no cause at all."""
+        """Write the note beside the causes table. It warns the reader when the biggest group is no cause at all."""
         c = self.r.tables["causes"]
         if len(c) and str(c.iloc[0]["cause"]) == "Other causes":
             return (
@@ -1436,14 +1449,14 @@ class Bulletin:
 
     @staticmethod
     def at_risk_note() -> str:
-        """What the two less familiar columns mean. The file counts early births from 28 weeks only."""
+        """Explain the two less familiar columns. The file counts early births from 28 weeks only."""
         return (
             "<p>Born early means 28 to 37 weeks, the range the file records. The Apgar score rates a newborn's "
             "condition out of 10, and 7 or more at 5 minutes is reassuring.</p>"
         )
 
     def block_completeness(self, label: str) -> tuple[str, str]:
-        """The scores in two sentences, for the section's opening, and the table of them."""
+        """Write the scores in two sentences for the section's opening, and the table of them."""
         c = self.r.facts["completeness"]
         g = self.r.data.typed["governance"]["hmis_reporting_completeness"].astype(float).dropna()
         lo = int(math.floor(float(g.min()) / 10) * 10)
@@ -1466,7 +1479,7 @@ class Bulletin:
         )
 
     def completeness_note(self) -> str:
-        """Beside the completeness table: what nobody has told us about the scores."""
+        """Write the note beside the completeness table: what nobody has told us about the scores."""
         c = self.r.facts["completeness"]
         months = list(c["months received (every facility)"])
         if len(months) == 1:
@@ -1485,8 +1498,8 @@ class Bulletin:
         return '<div class="gaps">' + "".join(gap_box(*g) for g in GAPS) + "</div>"
 
     def held_in_quarters(self) -> tuple[int, int]:
-        """Facility-months held back inside the two quarters compared (prepare.py's hard rule),
-        and how many facilities they belong to."""
+        """Count the facility-months held back inside the two quarters compared (prepare.py's hard
+        rule), and the facilities they belong to."""
         ql = self.r.tables["query_list"]
         if ql.empty:
             return 0, 0
@@ -1496,8 +1509,8 @@ class Bulletin:
 
     def slip(self) -> tuple[int, int, float] | None:
         """This quarter's deliveries, the quarter before's and this quarter's newborn death rate if the
-        month labels slipped (labels.py). None when nothing suggests they did, or when the run has
-        already read the rows in order."""
+        month labels slipped (labels.py). It returns None when nothing suggests they did, or when the
+        run has already read the rows in order."""
         t = self.r.tables["month_readings"]
         t = t[t["reading"] == labels.IN_ORDER].set_index("quarter")
         if self.r.facts["month labels read"] == labels.IN_ORDER or not {self.q, self.prev} <= set(t.index):
@@ -1506,7 +1519,7 @@ class Bulletin:
         return now, before, as_float(t.loc[self.q, "newborn deaths per 1,000 live births"])
 
     def slip_note(self) -> str:
-        """Why the labels may have slipped, and what this quarter would show if they did."""
+        """Say why the labels may have slipped, and what this quarter would show if they did."""
         if self.r.facts["month labels read"] == labels.IN_ORDER:
             return (
                 "The month labels in the file had slipped, so each facility's reports are read as consecutive "
@@ -1597,7 +1610,7 @@ class Bulletin:
         )
 
     def cover(self) -> str:
-        """The front page: a photo and the title, with no data on it, as agency reports open.
+        """Write the front page: a photo and the title, with no data on it, as agency reports open.
 
         The quarter is written in months. Rwanda's budget year starts in July, so a reader who plans by it
         could take "Q3" to mean January to March. The photo's width and height let the browser hold its
@@ -1619,8 +1632,9 @@ class Bulletin:
         return f'<div class="opener"><h2 id="{anchor}"><span class="no">{number}</span> {esc(title)}</h2>{under}</div>'
 
     def body(self) -> str:
-        """The sections in reading order. Each is a grid of rows: a main cell (m) with its side cell
-        (sd) level beside it, two equal cells (pair), or one cell across the page. See style.py.
+        """Put the sections in reading order. Each is a grid of rows: a main cell (m) with its side
+        cell (sd) level beside it, two equal cells (pair), or one cell across the page. See
+        style.py.
 
         Section 3 goes from the general to the particular: by level, month by month, then facility by
         facility. On paper each numbered section starts a page, and each was sized to fill the pages it
@@ -1661,8 +1675,9 @@ class Bulletin:
         )
 
     def page_css(self) -> str:
-        """A4 pages: a running head with the title and the quarter, and at the foot the prototype
-        line and the page number. The cover is a page of its own, with no margin and neither."""
+        """Set up the A4 pages. Each has a running head with the title and the quarter, and the
+        prototype line and the page number at the foot. The cover is a page of its own, with no
+        margin, no head and no foot."""
         box = "font:500 8.8pt Archivo,Arial,sans-serif;color:#000"
         head = f"{box};vertical-align:bottom;padding-bottom:1.8mm;margin-bottom:8mm;border-bottom:.8mm solid #0B4A75"
         foot = f"{box};vertical-align:top;padding-top:2.5mm"
@@ -1686,13 +1701,14 @@ class Bulletin:
             + "\n</body>\n</html>\n"
         )
         if "\u2014" in text:
-            # The writing style isn't settled yet; until it is, no em dashes.
+            # The bulletin uses no em dashes, because a full stop or a comma reads more plainly. This stops the run
+            # if one slips into the text.
             raise ValueError("an em dash slipped into the bulletin")
         return text
 
 
 def render(r: Run) -> str:
-    """The bulletin for one run, as one HTML document."""
+    """Return the bulletin for one run, as one HTML document."""
     return Bulletin(r).html()
 
 

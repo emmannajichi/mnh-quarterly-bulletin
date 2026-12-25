@@ -1,4 +1,4 @@
-"""Tiny hand-made tables for the tests.
+"""This module makes tiny tables by hand for the tests.
 
 Each test builds only the rows it needs. Every column it doesn't mention gets
 a valid default, so a test can plant exactly one error and prove the check
@@ -13,6 +13,7 @@ from typing import Any
 import pandas as pd
 
 from mnh_bulletin.parse import Data, build
+from mnh_bulletin.prepare import clean_months, clinical_with_tier
 from mnh_bulletin.schema import SCHEMA
 
 DEFAULTS = {
@@ -28,7 +29,7 @@ PLACE_DEFAULTS = {"district": "Gasabo", "province": "Kigali City"}
 
 
 def raw_frame(table: str, rows: list[dict[str, Any]]) -> pd.DataFrame:
-    """A raw (all-text) table with schema columns, defaults filled in."""
+    """Make a raw (all-text) table with the schema's columns, and fill in the defaults."""
     filled = []
     for row in rows:
         full = {}
@@ -53,7 +54,7 @@ def data_of(**tables: list[dict[str, Any]]) -> Data:
 
 
 def clinical_row(facility: str = "GAS001", month: str = "2024-01", **overrides: Any) -> dict[str, Any]:
-    """A clinical row that passes every arithmetic rule unless told otherwise."""
+    """Make a clinical row that passes every arithmetic rule unless told otherwise."""
     row: dict[str, Any] = {
         "facility_id": facility,
         "reporting_month": month,
@@ -98,3 +99,9 @@ def facility(
     }
     row.update(more)
     return row
+
+
+def clean_clinical(data: Data) -> pd.DataFrame:
+    """Return the clinical rows for the clean months. A run also takes out the rows a hard check failed, but
+    the tests that use this have none."""
+    return clinical_with_tier(data, clean_months(data))
