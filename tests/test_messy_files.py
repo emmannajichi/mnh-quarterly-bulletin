@@ -7,6 +7,7 @@ on and says on the first page what it left out. A file that isn't here may still
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -350,6 +351,24 @@ def test_when_no_quarter_can_be_reported_the_missing_report_is_named(folder: Pat
     said = stop(folder, tmp_path / "out", capsys)
     assert "2024-08: 1 facility didn't report (MUS005)" in said and "What the checks found is in" in said
     assert {p.stem for p in (tmp_path / "out" / "stopped").glob("*.csv")} == set(pipeline.STOPPED_TABLES)
+
+
+@pytest.mark.parametrize(("month", "code", "place"), [("2024-11", 0, "tables"), ("2024-08", 2, "stopped")])
+def test_a_report_sent_twice_is_named_and_listed(
+    folder: Path, tmp_path: Path, capsys, month: str, code: int, place: str
+):
+    """This is the fault a bulletin team is likeliest to meet. A doubled November still leaves two good quarters, so
+    the run finishes. A doubled August doesn't, so it stops. Both times the screen names the month, and query_list.csv
+    gives the two lines to compare."""
+    lines = raw_text(folder, "clinical_neonatal").splitlines()
+    first = next(n for n, row in enumerate(lines, 1) if row.startswith(f"MUS005,{month}"))
+    (folder / "clinical_neonatal.csv").write_text("\n".join([*lines, lines[first - 1]]) + "\n", encoding="utf-8")
+    assert cli.main(["run", "--data", str(folder), "--out", str(tmp_path / "out")]) == code
+    said = capsys.readouterr()
+    assert re.search(rf"{month}\W+1 facility reported twice", said.out + said.err)
+    asked = pd.read_csv(tmp_path / "out" / place / "query_list.csv").set_index(["facility_id", "reporting_month"])
+    row = asked.loc[("MUS005", month)]
+    assert row["checks"] == "C06" and set(row["lines"].split(", ")) == {str(first), str(len(lines) + 1)}
 
 
 def test_a_stopped_run_leaves_the_last_issue_alone_and_the_next_one_clears_up(folder: Path, tmp_path: Path):

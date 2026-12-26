@@ -126,3 +126,19 @@ def test_supersets_account_can_change_nothing(reader, statement):
     with pytest.raises(ProgrammingError, match="permission denied|must be owner"):
         reader.execute(text(statement))
     reader.rollback()
+
+
+def test_the_dashboard_names_nobody_when_the_lines_are_too_narrow(dashboard, run):
+    """The bulletin names nobody then, so the table beside it can't either."""
+    assert "position" in dashboard.funnel_words(run.facts)[1]
+    narrow = {**run.facts, "deaths dispersion": {**run.facts["deaths dispersion"], "lines too narrow": True}}
+    note, columns = dashboard.funnel_words(narrow)
+    assert "position" not in columns and "too narrow to judge anyone by" in note
+
+
+def test_slipped_labels_are_one_question_for_whoever_made_the_export(dashboard, run):
+    """Every facility would be on the list for the same reason, so nobody should write to thirty districts first."""
+    assert dashboard.questions_note(run.facts).startswith("One line per facility and month")
+    slipped = {**run.facts, "month labels look slipped": True}
+    assert "ask whoever made it before you write to any district" in dashboard.questions_note(slipped)
+    assert "ask whoever" not in dashboard.questions_note({**slipped, "month labels read": "in-order"})

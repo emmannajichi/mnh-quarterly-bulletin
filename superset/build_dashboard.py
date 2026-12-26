@@ -357,6 +357,36 @@ def only(column: str, values: list[str]) -> dict[str, Any]:
     }
 
 
+def funnel_words(facts: dict[str, Any]) -> tuple[str, list[str]]:
+    """Choose the note and the columns for the table that sets each facility against its level.
+
+    When facilities differ by more than chance, the lines are too narrow to judge anyone by, and the
+    bulletin names nobody (bulletin.finding_funnel). So this table then leaves out the column that
+    says who is outside them."""
+    columns = ["name", "tier", "district", "live_births", "newborn_deaths", "rate", "level_rate"]
+    if facts["deaths dispersion"]["lines too narrow"]:
+        note = (
+            "Figure 3.3 in the bulletin, as a table. Facilities differ by more than chance makes them differ, so the "
+            "lines are too narrow to judge anyone by, and this table doesn't say who is outside them."
+        )
+        return note, columns
+    note = (
+        "Figure 3.3 in the bulletin, as a table. Outside its level's alert lines is worth a question, not a conclusion."
+    )
+    return note, [*columns, "position"]
+
+
+def questions_note(facts: dict[str, Any]) -> str:
+    """Say what the list of held reports is for. When the month labels look slipped, every facility is
+    on it for the same reason, and that is one question for whoever made the export."""
+    if facts["month labels look slipped"] and facts["month labels read"] == "as-filed":
+        return (
+            "The month labels look slipped. If they did, this is one fault in the export, so ask whoever made it "
+            "before you write to any district."
+        )
+    return "One line per facility and month: what failed, and what to ask."
+
+
 # This part places the charts on the dashboard's two pages.
 
 
@@ -546,6 +576,7 @@ def build() -> None:
     if causes != set(CAUSES.values()):
         raise SystemExit(f"bulletin.causes names {sorted(causes)}, not the causes this dashboard names.")
     quarter, previous = facts["quarter"], facts["previous"]
+    funnel_note, funnel_columns = funnel_words(facts)
 
     def find(model: Any, kind: str, key: str, **same_name: Any) -> Any:
         """Find what the last build made, or failing that an object with the same name, or else make
@@ -638,10 +669,9 @@ def build() -> None:
         "funnel": (
             "funnel",
             f"Each facility against others of its level, {q_span}",
-            "Figure 3.3 in the bulletin, as a table. Outside its level's alert lines is worth a question, "
-            "not a conclusion.",
+            funnel_note,
             row_table(
-                ["name", "tier", "district", "live_births", "newborn_deaths", "rate", "level_rate", "position"],
+                funnel_columns,
                 "-rate",
                 page=10,
                 counts=("live_births", "newborn_deaths"),
@@ -686,7 +716,7 @@ def build() -> None:
         "queries": (
             "queries",
             "Questions to send back to districts",
-            "One line per facility and month: what failed, and what to ask.",
+            questions_note(facts),
             row_table(
                 ["district", "name", "tier", "reporting_month", "checks", "problems"],
                 "district",
